@@ -821,30 +821,9 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        val microphoneKey = addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28) {
+        addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28, directTouch = true) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
-        }
-        // Handle microphone touch directly instead of relying on the default
-        // Button touch dispatch inside the input-method window.
-        microphoneKey.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    performSoftKeyboardVibration()
-                    applyNeonKeyPressEffect(view, violetColor, true)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    applyNeonKeyPressEffect(view, violetColor, false)
-                    view.performClick()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                    applyNeonKeyPressEffect(view, violetColor, false)
-                    true
-                }
-                else -> true
-            }
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
@@ -1929,6 +1908,7 @@ class AntonInputMethodService : InputMethodService() {
         keyHeight: Int = 44,
         repeatAction: (() -> Unit)? = null,
         longPressAction: (() -> Unit)? = null,
+        directTouch: Boolean = false,
         action: () -> Unit
     ): Button {
         // Keep the main glyph in its own centered TextView. Secondary symbols
@@ -1964,17 +1944,39 @@ class AntonInputMethodService : InputMethodService() {
             stateListAnimator = null
 
             if (repeatAction == null && longPressAction == null) {
-                setOnTouchListener { view, event ->
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            performSoftKeyboardVibration()
-                            applyNeonKeyPressEffect(view, color, true)
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                            applyNeonKeyPressEffect(view, color, false)
+                if (directTouch) {
+                    setOnTouchListener { view, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                performSoftKeyboardVibration()
+                                applyNeonKeyPressEffect(view, color, true)
+                                true
+                            }
+                            MotionEvent.ACTION_UP -> {
+                                applyNeonKeyPressEffect(view, color, false)
+                                view.performClick()
+                                true
+                            }
+                            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                                applyNeonKeyPressEffect(view, color, false)
+                                true
+                            }
+                            else -> true
                         }
                     }
-                    false
+                } else {
+                    setOnTouchListener { view, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> {
+                                performSoftKeyboardVibration()
+                                applyNeonKeyPressEffect(view, color, true)
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                                applyNeonKeyPressEffect(view, color, false)
+                            }
+                        }
+                        false
+                    }
                 }
                 setOnClickListener { action() }
             } else if (repeatAction == null) {
