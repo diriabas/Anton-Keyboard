@@ -90,6 +90,7 @@ class AntonInputMethodService : InputMethodService() {
     private val voiceLanguageExtra = "voice_language"
     private var voiceReceiverRegistered = false
     private var voiceTargetInputConnection: InputConnection? = null
+    private var inKeyboardVoiceController: InKeyboardVoiceController? = null
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -365,6 +366,8 @@ class AntonInputMethodService : InputMethodService() {
     override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onDestroy() {
+        inKeyboardVoiceController?.close()
+        inKeyboardVoiceController = null
         spellCheckerSession?.close()
         spellCheckerSession = null
         if (voiceReceiverRegistered) {
@@ -378,26 +381,28 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun launchVoiceRecognition() {
-        try {
-            voiceTargetInputConnection = currentInputConnection
-            val voiceIntent = Intent(
-                this,
-                VoiceRecognitionActivity::class.java
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(
-                    voiceLanguageExtra,
-                    if (isRussian) "ru-RU" else "en-US"
-                )
-            }
-            startActivity(voiceIntent)
-        } catch (_: Exception) {
-            Toast.makeText(
-                this,
-                "Не удалось открыть голосовой ввод",
-                Toast.LENGTH_LONG
-            ).show()
+        val root = keyboardRoot
+        if (root == null) {
+            Toast.makeText(this, "Клавиатура ещё не готова", Toast.LENGTH_SHORT).show()
+            return
         }
+        inKeyboardVoiceController?.close()
+        inKeyboardVoiceController = InKeyboardVoiceController(this, root) { recognizedText ->
+            val connection = currentInputConnection
+            if (connection == null) {
+                false
+            } else {
+                val textToInsert = if (recognizedText.lastOrNull()?.isWhitespace() == true) {
+                    recognizedText
+                } else {
+                    "$recognizedText "
+                }
+                val inserted = connection.commitText(textToInsert, 1)
+                if (inserted) updateSuggestions()
+                inserted
+            }
+        }
+        inKeyboardVoiceController?.start()
     }
 
     override fun onCreateInputView(): View {
