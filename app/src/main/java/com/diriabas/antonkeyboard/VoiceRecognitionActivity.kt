@@ -196,7 +196,7 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
         }
 
         try {
-            LibVosk.setLogLevel(LogLevel.WARNINGS)
+            LibVosk.setLogLevel(LogLevel.INFO)
             val recognizer = Recognizer(loadedModel, SAMPLE_RATE)
             speechService = SpeechService(recognizer, SAMPLE_RATE)
             accumulatedText = StringBuilder()
