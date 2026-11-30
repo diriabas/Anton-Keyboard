@@ -91,6 +91,7 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceReceiverRegistered = false
     private var voiceTargetInputConnection: InputConnection? = null
     private var inKeyboardVoiceController: InKeyboardVoiceController? = null
+    private var voiceLiveTextLength = 0
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -381,28 +382,76 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun launchVoiceRecognition() {
-        val root = keyboardRoot
-        if (root == null) {
-            Toast.makeText(this, "Клавиатура ещё не готова", Toast.LENGTH_SHORT).show()
+        // Повторное нажатие на микрофон завершает текущую диктовку.
+        inKeyboardVoiceController?.let {
+            it.stop()
             return
         }
-        inKeyboardVoiceController?.close()
-        inKeyboardVoiceController = InKeyboardVoiceController(this, root) { recognizedText ->
-            val connection = currentInputConnection
-            if (connection == null) {
-                false
-            } else {
-                val textToInsert = if (recognizedText.lastOrNull()?.isWhitespace() == true) {
-                    recognizedText
-                } else {
-                    "$recognizedText "
-                }
-                val inserted = connection.commitText(textToInsert, 1)
-                if (inserted) updateSuggestions()
-                inserted
-            }
+
+        val connection = currentInputConnection
+        if (connection == null) {
+            Toast.makeText(this, "Сначала выбери поле для ввода текста", Toast.LENGTH_SHORT).show()
+            return
         }
+
+        voiceLiveTextLength = 0
+        inKeyboardVoiceController = InKeyboardVoiceController(
+            this,
+            onLiveText = { liveText ->
+                val activeConnection = currentInputConnection ?: return@InKeyboardVoiceController
+                if (voiceLiveTextLength > 0) {
+                    activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
+                }
+                activeConnection.commitText(liveText, 1)
+                voiceLiveTextLength = liveText.length
+            },
+            onFinished = { recognizedText ->
+                val activeConnection = currentInputConnection
+                if (activeConnection != null) {
+                    if (voiceLiveTextLength > 0) {
+                        activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
+                    }
+                    val polishedText = polishVoiceText(recognizedText)
+                    val inserted = activeConnection.commitText(polishedText, 1)
+                    voiceLiveTextLength = 0
+                    if (!inserted) {
+                        Toast.makeText(this, "Не удалось вставить распознанный текст", Toast.LENGTH_SHORT).show()
+                    } else {
+                        updateSuggestions()
+                    }
+                }
+            }
+        )
         inKeyboardVoiceController?.start()
+    }
+
+    /**
+     * Локальная бережная обработка: исправляем только известные однозначные
+     * опечатки, добавляем заглавную букву и завершающий знак предложения.
+     */
+    private fun polishVoiceText(source: String): String {
+        var text = source.replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty()) return text
+
+        val tokens = Regex("[А-Яа-яЁёA-Za-z-]+").findAll(text).toList()
+        for (match in tokens.asReversed()) {
+            val original = match.value
+            val correction = corrections[original.lowercase(Locale.ROOT)] ?: continue
+            val replacement = if (original.first().isUpperCase()) {
+                correction.replaceFirstChar { it.uppercase(Locale("ru")) }
+            } else correction
+            text = text.replaceRange(match.range, replacement)
+        }
+
+        // Простая пунктуация по очевидным союзам; сложную синтаксическую
+        // пунктуацию офлайн-словарь надёжно определить не может.
+        text = text.replace(Regex("\\s+([,.!?])"), "$1")
+        text = text.replace(Regex("(?i)(\\S)\\s+(но|однако)\\s+"), "$1, $2 ")
+        text = text.replace(Regex("(?i)(\\S)\\s+(а)\\s+"), "$1, $2 ")
+
+        text = text.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }
+        if (text.lastOrNull() !in listOf('.', '!', '?', '…')) text += "."
+        return text
     }
 
     override fun onCreateInputView(): View {
