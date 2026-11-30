@@ -2,34 +2,60 @@ package com.diriabas.antonkeyboard
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognizerIntent
+import android.view.Window
+import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import org.vosk.LibVosk
+import org.vosk.LogLevel
+import org.vosk.Model
+import org.vosk.Recognizer
+import org.vosk.android.RecognitionListener
+import org.vosk.android.SpeechService
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.zip.ZipInputStream
 
-class VoiceRecognitionActivity : Activity() {
-
-    private var voiceLanguage = "ru-RU"
-    private var resultSent = false
+class VoiceRecognitionActivity : Activity(), RecognitionListener {
 
     companion object {
         private const val REQUEST_RECORD_AUDIO = 1001
-        private const val REQUEST_SPEECH_RECOGNITION = 1002
-
-        private const val ACTION_VOICE_RESULT =
-            "com.diriabas.antonkeyboard.VOICE_RESULT"
+        private const val ACTION_VOICE_RESULT = "com.diriabas.antonkeyboard.VOICE_RESULT"
         private const val EXTRA_VOICE_TEXT = "voice_text"
         private const val EXTRA_VOICE_LANGUAGE = "voice_language"
+
+        private const val MODEL_NAME = "vosk-model-small-ru-0.22"
+        private const val MODEL_URL =
+            "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+        private const val SAMPLE_RATE = 16000.0f
     }
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private var model: Model? = null
+    private var speechService: SpeechService? = null
+    private var statusDialog: AlertDialog? = null
+    private var statusText: TextView? = null
+    private var accumulatedText = StringBuilder()
+    private var resultSent = false
+    private var closing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.requestFeature(Window.FEATURE_NO_TITLE)
 
-        voiceLanguage = intent.getStringExtra(EXTRA_VOICE_LANGUAGE)
-            ?.takeIf { it == "ru-RU" || it == "en-US" }
-            ?: "ru-RU"
+        val language = intent.getStringExtra(EXTRA_VOICE_LANGUAGE)
+        if (language == "en-US") {
+            showMessage("В этой версии автономный голосовой ввод пока работает на русском языке.")
+            return
+        }
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
@@ -39,7 +65,147 @@ class VoiceRecognitionActivity : Activity() {
                 REQUEST_RECORD_AUDIO
             )
         } else {
-            launchSystemSpeechRecognition()
+            prepareModel()
+        }
+    }
+
+    private fun showProgress(message: String) {
+        if (isFinishing || closing) return
+        if (statusDialog == null) {
+            statusText = TextView(this).apply {
+                textSize = 16f
+                setPadding(48, 28, 48, 24)
+            }
+            statusDialog = AlertDialog.Builder(this)
+                .setTitle("Голосовой ввод Klavio")
+                .setView(statusText)
+                .setNegativeButton("Отмена") { _, _ -> finish() }
+                .setCancelable(false)
+                .create()
+            statusDialog?.setOnCancelListener { finish() }
+            statusDialog?.show()
+        }
+        statusText?.text = message
+    }
+
+    private fun prepareModel() {
+        showProgress("Подготовка русского распознавания речи…")
+        executor.execute {
+            try {
+                val modelDirectory = File(filesDir, MODEL_NAME)
+                if (!isModelReady(modelDirectory)) {
+                    runOnUiThread { showProgress("Загружаю русскую модель речи (около 45 МБ). Это нужно только один раз…") }
+                    downloadAndUnpackModel(modelDirectory)
+                }
+
+                val loadedModel = Model(modelDirectory.absolutePath)
+                runOnUiThread {
+                    if (isFinishing || closing) {
+                        loadedModel.close()
+                        return@runOnUiThread
+                    }
+                    model = loadedModel
+                    startListening()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    showMessage(
+                        "Не удалось подготовить голосовой ввод. " +
+                            (error.localizedMessage ?: "Проверь интернет и свободное место.")
+                    )
+                }
+            }
+        }
+    }
+
+    private fun isModelReady(directory: File): Boolean {
+        return File(directory, "am/final.mdl").isFile &&
+            File(directory, "conf/model.conf").isFile &&
+            File(directory, "graph/Gr.fst").isFile
+    }
+
+    private fun downloadAndUnpackModel(modelDirectory: File) {
+        val archive = File(cacheDir, "vosk-russian-model.zip")
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+        }
+
+        try {
+            connection.connect()
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Ошибка загрузки модели: HTTP ${connection.responseCode}")
+            }
+
+            BufferedInputStream(connection.inputStream).use { input ->
+                FileOutputStream(archive).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+
+        val parent = filesDir.canonicalFile
+        val target = modelDirectory.canonicalFile
+        if (!target.toPath().startsWith(parent.toPath())) {
+            throw SecurityException("Недопустимый путь модели")
+        }
+
+        modelDirectory.deleteRecursively()
+        modelDirectory.mkdirs()
+
+        ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val destination = File(filesDir, entry.name).canonicalFile
+                if (!destination.toPath().startsWith(parent.toPath())) {
+                    throw SecurityException("Недопустимый путь в архиве модели")
+                }
+                if (entry.isDirectory) {
+                    destination.mkdirs()
+                } else {
+                    destination.parentFile?.mkdirs()
+                    FileOutputStream(destination).use { output ->
+                        zip.copyTo(output)
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        archive.delete()
+
+        if (!isModelReady(modelDirectory)) {
+            modelDirectory.deleteRecursively()
+            throw IllegalStateException("Архив модели загружен не полностью или имеет неверную структуру.")
+        }
+    }
+
+    private fun startListening() {
+        val loadedModel = model ?: run {
+            showMessage("Модель распознавания не загружена.")
+            return
+        }
+
+        try {
+            LibVosk.setLogLevel(LogLevel.WARNINGS)
+            val recognizer = Recognizer(loadedModel, SAMPLE_RATE)
+            speechService = SpeechService(recognizer, SAMPLE_RATE)
+            accumulatedText = StringBuilder()
+            resultSent = false
+            showProgress("Говорите…\n\nНажмите «Готово», когда закончите.")
+            statusDialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.text = "Готово"
+            speechService?.startListening(this, 60000)
+        } catch (error: Exception) {
+            showMessage("Не удалось включить микрофон: ${error.localizedMessage ?: "ошибка"}")
         }
     }
 
@@ -49,98 +215,102 @@ class VoiceRecognitionActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                prepareModel()
+            } else {
+                showMessage("Для голосового ввода нужен доступ к микрофону.")
+            }
+        }
+    }
 
-        if (requestCode != REQUEST_RECORD_AUDIO) return
+    override fun onResult(hypothesis: String?) {
+        appendRecognizedText(hypothesis)
+    }
 
-        if (grantResults.isNotEmpty() &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED
-        ) {
-            launchSystemSpeechRecognition()
+    override fun onFinalResult(hypothesis: String?) {
+        appendRecognizedText(hypothesis)
+        finishRecognition()
+    }
+
+    override fun onPartialResult(hypothesis: String?) {
+        val partial = extractText(hypothesis)
+        if (partial.isNotBlank()) {
+            runOnUiThread {
+                statusText?.text = "Распознаю…\n\n$partial"
+            }
+        }
+    }
+
+    override fun onError(exception: Exception?) {
+        runOnUiThread {
+            showMessage("Ошибка распознавания: ${exception?.localizedMessage ?: "неизвестная ошибка"}")
+        }
+    }
+
+    override fun onTimeout() {
+        finishRecognition()
+    }
+
+    private fun appendRecognizedText(json: String?) {
+        val text = extractText(json)
+        if (text.isNotBlank()) {
+            if (accumulatedText.isNotEmpty()) accumulatedText.append(' ')
+            accumulatedText.append(text)
+        }
+    }
+
+    private fun extractText(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            JSONObject(json).optString("text", "").trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun finishRecognition() {
+        if (closing) return
+        speechService?.shutdown()
+        speechService = null
+        val text = accumulatedText.toString().trim()
+        if (text.isNotEmpty()) {
+            sendResult(text)
+            runOnUiThread { finish() }
         } else {
-            finishWithMessage("Для голосового ввода нужен доступ к микрофону.")
+            runOnUiThread { showMessage("Речь не распознана. Попробуй ещё раз.") }
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun launchSystemSpeechRecognition() {
-        if (isFinishing) return
-
-        val recognitionIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceLanguage)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, voiceLanguage)
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(
-                RecognizerIntent.EXTRA_PROMPT,
-                if (voiceLanguage == "ru-RU") "Говорите..." else "Speak now..."
-            )
-        }
-
-        try {
-            startActivityForResult(
-                recognitionIntent,
-                REQUEST_SPEECH_RECOGNITION
-            )
-        } catch (_: ActivityNotFoundException) {
-            finishWithMessage(
-                "На устройстве нет приложения для голосового ввода. " +
-                    "Проверь настройки голосового сервиса Android."
-            )
-        } catch (e: Exception) {
-            finishWithMessage(
-                "Не удалось запустить голосовой ввод: " +
-                    (e.localizedMessage ?: "неизвестная ошибка")
-            )
-        }
-    }
-
-    @Deprecated("Deprecated in Android API, retained for broad device compatibility")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
-
-        if (requestCode != REQUEST_SPEECH_RECOGNITION) return
-
-        if (resultCode != RESULT_OK) {
-            finish()
-            return
-        }
-
-        val recognizedText = data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull { it.isNotBlank() }
-            ?.trim()
-
-        if (recognizedText.isNullOrEmpty()) {
-            finishWithMessage("Не удалось распознать речь. Попробуй ещё раз.")
-        } else {
-            sendResult(recognizedText)
-            finish()
-        }
-    }
-
-    private fun sendResult(recognizedText: String) {
+    private fun sendResult(text: String) {
         if (resultSent) return
         resultSent = true
-
         val resultIntent = Intent(ACTION_VOICE_RESULT).apply {
             setPackage(packageName)
-            putExtra(EXTRA_VOICE_TEXT, recognizedText)
+            putExtra(EXTRA_VOICE_TEXT, text)
         }
         sendBroadcast(resultIntent)
     }
 
-    private fun finishWithMessage(message: String) {
+    private fun showMessage(message: String) {
         if (isFinishing) return
+        closing = true
+        speechService?.shutdown()
+        speechService = null
+        statusDialog?.dismiss()
+        statusDialog = null
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         finish()
+    }
+
+    override fun onDestroy() {
+        closing = true
+        speechService?.shutdown()
+        speechService = null
+        model?.close()
+        model = null
+        statusDialog?.dismiss()
+        executor.shutdownNow()
+        super.onDestroy()
     }
 }
