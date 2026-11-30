@@ -821,7 +821,7 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28, directTouch = true) {
+        addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
         }
@@ -1908,7 +1908,6 @@ class AntonInputMethodService : InputMethodService() {
         keyHeight: Int = 44,
         repeatAction: (() -> Unit)? = null,
         longPressAction: (() -> Unit)? = null,
-        directTouch: Boolean = false,
         action: () -> Unit
     ): Button {
         // Keep the main glyph in its own centered TextView. Secondary symbols
@@ -1944,41 +1943,18 @@ class AntonInputMethodService : InputMethodService() {
             stateListAnimator = null
 
             if (repeatAction == null && longPressAction == null) {
-                if (directTouch) {
-                    setOnTouchListener { view, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                performSoftKeyboardVibration()
-                                applyNeonKeyPressEffect(view, color, true)
-                                true
-                            }
-                            MotionEvent.ACTION_UP -> {
-                                applyNeonKeyPressEffect(view, color, false)
-                                // Invoke the action directly: some IME windows do not
-                                // dispatch performClick reliably after a consumed touch.
-                                action()
-                                true
-                            }
-                            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                                applyNeonKeyPressEffect(view, color, false)
-                                true
-                            }
-                            else -> true
+                // Use the same standard click path as the other working toolbar keys.
+                setOnTouchListener { view, event ->
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            performSoftKeyboardVibration()
+                            applyNeonKeyPressEffect(view, color, true)
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                            applyNeonKeyPressEffect(view, color, false)
                         }
                     }
-                } else {
-                    setOnTouchListener { view, event ->
-                        when (event.action) {
-                            MotionEvent.ACTION_DOWN -> {
-                                performSoftKeyboardVibration()
-                                applyNeonKeyPressEffect(view, color, true)
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                                applyNeonKeyPressEffect(view, color, false)
-                            }
-                        }
-                        false
-                    }
+                    false
                 }
                 setOnClickListener { action() }
             } else if (repeatAction == null) {
