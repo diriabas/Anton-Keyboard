@@ -81,9 +81,13 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
                 .setTitle("Голосовой ввод Klavio")
                 .setView(statusText)
                 .setNegativeButton("Отмена") { _, _ ->
-                    closing = true
-                    downloadConnection?.disconnect()
-                    finish()
+                    if (speechService != null) {
+                        stopListeningAndCollectResult()
+                    } else {
+                        closing = true
+                        downloadConnection?.disconnect()
+                        finish()
+                    }
                 }
                 .setCancelable(false)
                 .create()
@@ -233,7 +237,7 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
             resultSent = false
             showProgress("Говорите…\n\nНажмите «Готово», когда закончите.")
             statusDialog?.getButton(AlertDialog.BUTTON_NEGATIVE)?.text = "Готово"
-            speechService?.startListening(this, 60000)
+            speechService?.startListening(this, 120000)
         } catch (error: Exception) {
             showMessage("Не удалось включить микрофон: ${error.localizedMessage ?: "ошибка"}")
         }
@@ -264,10 +268,10 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
     }
 
     override fun onPartialResult(hypothesis: String?) {
-        val partial = extractText(hypothesis)
+        val partial = extractPartialText(hypothesis)
         if (partial.isNotBlank()) {
             runOnUiThread {
-                statusText?.text = "Распознаю…\n\n$partial"
+                statusText?.text = "Распознаю…\n\n$partial\n\nНажми «Готово», чтобы вставить текст."
             }
         }
     }
@@ -296,6 +300,25 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
             JSONObject(json).optString("text", "").trim()
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    private fun extractPartialText(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            JSONObject(json).optString("partial", "").trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun stopListeningAndCollectResult() {
+        val service = speechService ?: return
+        statusText?.text = "Обрабатываю сказанное…"
+        try {
+            service.stop()
+        } catch (error: Exception) {
+            showMessage("Не удалось завершить распознавание: " + (error.localizedMessage ?: "ошибка"))
         }
     }
 
