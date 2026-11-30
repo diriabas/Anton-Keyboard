@@ -1954,7 +1954,9 @@ class AntonInputMethodService : InputMethodService() {
                             }
                             MotionEvent.ACTION_UP -> {
                                 applyNeonKeyPressEffect(view, color, false)
-                                view.performClick()
+                                // Invoke the action directly: some IME windows do not
+                                // dispatch performClick reliably after a consumed touch.
+                                action()
                                 true
                             }
                             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
