@@ -310,7 +310,7 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
         model?.close()
         model = null
         statusDialog?.dismiss()
-        executor.shutdownNow()
+        executor.shutdown()
         super.onDestroy()
     }
 }
