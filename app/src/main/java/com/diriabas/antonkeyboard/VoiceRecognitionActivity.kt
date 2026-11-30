@@ -46,6 +46,7 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
     private var accumulatedText = StringBuilder()
     private var resultSent = false
     private var closing = false
+    @Volatile private var downloadConnection: HttpURLConnection? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,7 +80,11 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
             statusDialog = AlertDialog.Builder(this)
                 .setTitle("Голосовой ввод Klavio")
                 .setView(statusText)
-                .setNegativeButton("Отмена") { _, _ -> finish() }
+                .setNegativeButton("Отмена") { _, _ ->
+                    closing = true
+                    downloadConnection?.disconnect()
+                    finish()
+                }
                 .setCancelable(false)
                 .create()
             statusDialog?.setOnCancelListener { finish() }
@@ -127,30 +132,55 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
     private fun downloadAndUnpackModel(modelDirectory: File) {
         val archive = File(cacheDir, "vosk-russian-model.zip")
         val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20000
-            readTimeout = 60000
+            connectTimeout = 15000
+            readTimeout = 15000
             instanceFollowRedirects = true
             requestMethod = "GET"
         }
+        downloadConnection = connection
 
         try {
             connection.connect()
             if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("Ошибка загрузки модели: HTTP ${connection.responseCode}")
+                throw IllegalStateException("Сервер модели ответил HTTP ${connection.responseCode}")
             }
 
+            val expectedBytes = connection.contentLengthLong
+            var downloadedBytes = 0L
+            val startedAt = System.currentTimeMillis()
             BufferedInputStream(connection.inputStream).use { input ->
                 FileOutputStream(archive).use { output ->
-                    val buffer = ByteArray(16 * 1024)
+                    val buffer = ByteArray(32 * 1024)
                     while (true) {
+                        if (closing || isFinishing) throw InterruptedException("Загрузка отменена")
+                        if (System.currentTimeMillis() - startedAt > 180000) {
+                            throw java.net.SocketTimeoutException("Загрузка не завершилась за 3 минуты")
+                        }
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
+                        downloadedBytes += count
+                        if (downloadedBytes % (512 * 1024) < count) {
+                            val downloadedMb = downloadedBytes / (1024.0 * 1024.0)
+                            val progress = if (expectedBytes > 0) {
+                                " • ${(downloadedBytes * 100 / expectedBytes).toInt()}%"
+                            } else ""
+                            runOnUiThread {
+                                if (!closing) statusText?.text =
+                                    "Загружаю русскую модель речи…\n\n" +
+                                    String.format(java.util.Locale.US, "%.1f МБ", downloadedMb) +
+                                    progress + "\n\nНе закрывай это окно."
+                            }
+                        }
                     }
                 }
             }
+            if (downloadedBytes == 0L) {
+                throw IllegalStateException("Сервер вернул пустой файл модели")
+            }
         } finally {
             connection.disconnect()
+            downloadConnection = null
         }
 
         val parent = filesDir.canonicalFile
