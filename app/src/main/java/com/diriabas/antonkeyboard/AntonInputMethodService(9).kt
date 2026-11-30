@@ -408,7 +408,6 @@ class AntonInputMethodService : InputMethodService() {
                 }
             },
             onFinished = { recognizedText ->
-                inKeyboardVoiceController = null
                 val activeConnection = currentInputConnection
                 if (activeConnection != null) {
                     if (voiceLiveTextLength > 0) {
@@ -423,6 +422,10 @@ class AntonInputMethodService : InputMethodService() {
                         updateSuggestions()
                     }
                 }
+            },
+            onClosed = {
+                inKeyboardVoiceController = null
+                voiceLiveTextLength = 0
             }
         )
         inKeyboardVoiceController?.start()
