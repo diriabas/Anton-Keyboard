@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,8 +12,8 @@ android {
         minSdk = 23
         targetSdk = 35
 
-        versionCode = 80
-        versionName = "0.10.4"
+        versionCode = 81
+        versionName = "0.10.5"
     }
 
     compileOptions {
@@ -25,4 +24,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
 }
