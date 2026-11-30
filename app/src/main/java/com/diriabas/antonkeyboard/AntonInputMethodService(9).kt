@@ -34,6 +34,7 @@ import android.view.textservice.TextInfo
 import android.view.textservice.SuggestionsInfo
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputConnection
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -88,6 +89,7 @@ class AntonInputMethodService : InputMethodService() {
     private val voiceTextExtra = "voice_text"
     private val voiceLanguageExtra = "voice_language"
     private var voiceReceiverRegistered = false
+    private var voiceTargetInputConnection: InputConnection? = null
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -101,9 +103,13 @@ class AntonInputMethodService : InputMethodService() {
                 "$recognizedText "
             }
 
-            val connection = currentInputConnection
+            val connection = currentInputConnection ?: voiceTargetInputConnection
             if (connection != null) {
-                connection.commitText(textToInsert, 1)
+                val inserted = connection.commitText(textToInsert, 1)
+                voiceTargetInputConnection = null
+                if (!inserted) {
+                    Toast.makeText(this@AntonInputMethodService, "Не удалось вставить текст в поле", Toast.LENGTH_SHORT).show()
+                }
                 updateSuggestions()
             } else {
                 Toast.makeText(
@@ -373,6 +379,7 @@ class AntonInputMethodService : InputMethodService() {
 
     private fun launchVoiceRecognition() {
         try {
+            voiceTargetInputConnection = currentInputConnection
             val voiceIntent = Intent(
                 this,
                 VoiceRecognitionActivity::class.java
