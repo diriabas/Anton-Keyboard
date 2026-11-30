@@ -23,7 +23,8 @@ import java.util.zip.ZipInputStream
 internal class InKeyboardVoiceController(
     private val context: Context,
     private val onLiveText: (String) -> Unit,
-    private val onFinished: (String) -> Unit
+    private val onFinished: (String) -> Unit,
+    private val onClosed: () -> Unit
 ) : RecognitionListener {
 
     companion object {
@@ -41,7 +42,7 @@ internal class InKeyboardVoiceController(
 
     fun start() {
         if (closed) return
-        Toast.makeText(context, "Голосовой ввод включён. Нажми 🎙 ещё раз, чтобы завершить.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
                 val directory = File(context.filesDir, MODEL_NAME)
@@ -178,6 +179,7 @@ internal class InKeyboardVoiceController(
         try { model?.close() } catch (_: Exception) {}
         model = null
         executor.shutdownNow()
+        android.os.Handler(context.mainLooper).post { onClosed() }
     }
 
     private fun post(action: () -> Unit) {
