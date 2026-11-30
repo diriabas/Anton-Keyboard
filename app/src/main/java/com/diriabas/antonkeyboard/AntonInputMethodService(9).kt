@@ -398,14 +398,17 @@ class AntonInputMethodService : InputMethodService() {
         inKeyboardVoiceController = InKeyboardVoiceController(
             this,
             onLiveText = { liveText ->
-                val activeConnection = currentInputConnection ?: return@InKeyboardVoiceController
-                if (voiceLiveTextLength > 0) {
-                    activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
+                val activeConnection = currentInputConnection
+                if (activeConnection != null) {
+                    if (voiceLiveTextLength > 0) {
+                        activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
+                    }
+                    activeConnection.commitText(liveText, 1)
+                    voiceLiveTextLength = liveText.length
                 }
-                activeConnection.commitText(liveText, 1)
-                voiceLiveTextLength = liveText.length
             },
             onFinished = { recognizedText ->
+                inKeyboardVoiceController = null
                 val activeConnection = currentInputConnection
                 if (activeConnection != null) {
                     if (voiceLiveTextLength > 0) {
