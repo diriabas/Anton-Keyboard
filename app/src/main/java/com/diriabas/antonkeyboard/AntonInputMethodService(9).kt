@@ -813,37 +813,6 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        addKey(toolbar, "🔍", 1f, keyColor, keyHeight = 28) {
-            val connection = currentInputConnection
-            if (connection == null) {
-                Toast.makeText(this, "Поле поиска недоступно", Toast.LENGTH_SHORT).show()
-            } else {
-                val action = currentInputEditorInfo?.imeOptions?.and(
-                    android.view.inputmethod.EditorInfo.IME_MASK_ACTION
-                ) ?: android.view.inputmethod.EditorInfo.IME_ACTION_NONE
-
-                val handled = if (
-                    action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                    action == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
-                    action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
-                    action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                ) {
-                    connection.performEditorAction(action)
-                } else {
-                    connection.sendKeyEvent(
-                        android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER)
-                    )
-                    connection.sendKeyEvent(
-                        android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER)
-                    )
-                }
-
-                if (!handled && action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
-                    Toast.makeText(this, "Сайт не принял команду поиска", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
         addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
@@ -1110,9 +1079,26 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        addKey(bottom, "↵", 1.2f, violetColor) {
+        val editorAction = currentInputEditorInfo?.imeOptions?.and(
+            android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+        ) ?: android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+        val isSubmitAction = editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+            editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
+            editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+            editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+
+        addKey(bottom, "Ввод", 1.2f, violetColor) {
             rememberUnknownWord(getCurrentWord())
-            currentInputConnection?.commitText("\n", 1)
+            val connection = currentInputConnection
+            if (connection != null && isSubmitAction) {
+                val handled = connection.performEditorAction(editorAction)
+                if (!handled) {
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
+                    connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
+                }
+            } else {
+                connection?.commitText("\n", 1)
+            }
             refresh()
         }
 
