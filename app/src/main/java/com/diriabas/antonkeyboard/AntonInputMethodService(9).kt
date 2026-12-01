@@ -814,16 +814,32 @@ class AntonInputMethodService : InputMethodService() {
         }
 
         addKey(toolbar, "🔍", 1f, keyColor, keyHeight = 28) {
-            val query = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString()?.trim().orEmpty()
-            if (query.isBlank()) {
-                Toast.makeText(this, "Сначала введи текст для поиска", Toast.LENGTH_SHORT).show()
+            val connection = currentInputConnection
+            if (connection == null) {
+                Toast.makeText(this, "Поле поиска недоступно", Toast.LENGTH_SHORT).show()
             } else {
-                try {
-                    val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)
-                    searchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(searchIntent)
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось открыть поиск", Toast.LENGTH_SHORT).show()
+                val action = currentInputEditorInfo?.imeOptions?.and(
+                    android.view.inputmethod.EditorInfo.IME_MASK_ACTION
+                ) ?: android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+
+                val handled = if (
+                    action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                    action == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
+                    action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+                    action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                ) {
+                    connection.performEditorAction(action)
+                } else {
+                    connection.sendKeyEvent(
+                        android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER)
+                    )
+                    connection.sendKeyEvent(
+                        android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER)
+                    )
+                }
+
+                if (!handled && action == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                    Toast.makeText(this, "Сайт не принял команду поиска", Toast.LENGTH_SHORT).show()
                 }
             }
         }
