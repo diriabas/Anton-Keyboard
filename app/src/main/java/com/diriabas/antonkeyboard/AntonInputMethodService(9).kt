@@ -477,7 +477,7 @@ class AntonInputMethodService : InputMethodService() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(5), 0, dp(5), dp(6))
+            setPadding(dp(5), 0, dp(5), dp(18))
             setBackgroundColor(backgroundColor)
         }
 
@@ -489,7 +489,7 @@ class AntonInputMethodService : InputMethodService() {
                 @Suppress("DEPRECATION")
                 insets.systemWindowInsetBottom
             }
-            val safeBottom = maxOf(dp(6), navigationBarBottom)
+            val safeBottom = maxOf(dp(18), navigationBarBottom + dp(8))
             view.setPadding(dp(5), 0, dp(5), safeBottom)
             insets
         }
@@ -813,12 +813,19 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        addKey(toolbar, "✦", 1f, violetColor, keyHeight = 28) {
-            isAI = !isAI
-            isEmoji = false
-            isSettings = false
-            isSymbols = false
-            refresh()
+        addKey(toolbar, "🔍", 1f, keyColor, keyHeight = 28) {
+            val query = currentInputConnection?.getTextBeforeCursor(500, 0)?.toString()?.trim().orEmpty()
+            if (query.isBlank()) {
+                Toast.makeText(this, "Сначала введи текст для поиска", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)
+                    searchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(searchIntent)
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Не удалось открыть поиск", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28) {
