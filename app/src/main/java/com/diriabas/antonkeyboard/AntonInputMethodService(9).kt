@@ -789,55 +789,7 @@ class AntonInputMethodService : InputMethodService() {
             addChristmasDecoration(root)
         }
 
-        // Cursor and text-editing strip inspired by the supplied keyboard reference.
-        if (!isSettings && !isAI && !isEmoji) {
-            val cursorBar = newRow()
-            addKey(cursorBar, "|<", 0.8f, keyColor, keyHeight = 28) {
-                val ic = currentInputConnection
-                val before = ic?.getTextBeforeCursor(10000, 0)?.length ?: 0
-                ic?.setSelection(before, before)
-            }
-            addKey(cursorBar, "▣", 0.8f, keyColor, keyHeight = 28) {
-                currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-            }
-            addKey(cursorBar, "↑", 0.7f, keyColor, keyHeight = 28) {
-                val ic = currentInputConnection ?: return@addKey
-                val before = ic.getTextBeforeCursor(10000, 0)?.length ?: 0
-                ic.setSelection(before, before)
-                ic.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_UP))
-                ic.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_UP))
-            }
-            addKey(cursorBar, "‹", 0.7f, keyColor, keyHeight = 28) {
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT))
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT))
-            }
-            addKey(cursorBar, "T", 0.8f, keyColor, keyHeight = 28) {
-                currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
-            }
-            addKey(cursorBar, "›", 0.7f, keyColor, keyHeight = 28) {
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
-            }
-            addKey(cursorBar, "↓", 0.7f, keyColor, keyHeight = 28) {
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
-                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
-            }
-            addKey(cursorBar, "▢", 0.8f, keyColor, keyHeight = 28) {
-                currentInputConnection?.performContextMenuAction(android.R.id.copy)
-            }
-            addKey(cursorBar, "📋", 0.8f, keyColor, keyHeight = 28) {
-                isSettings = false
-                showClipboard()
-            }
-            addKey(cursorBar, "|>", 0.8f, keyColor, keyHeight = 28) {
-                val ic = currentInputConnection
-                val after = ic?.getTextAfterCursor(10000, 0)?.length ?: 0
-                ic?.setSelection((ic.getTextBeforeCursor(10000, 0)?.length ?: 0) + after, (ic.getTextBeforeCursor(10000, 0)?.length ?: 0) + after)
-            }
-            root.addView(cursorBar)
-        }
-
-        // Suggestions sit directly above the key rows, as in the reference layout.
+        // Keep word suggestions above the shortcut toolbar.
         if (!isSettings && !isAI && !isEmoji && !isSymbols) {
             showSuggestions(root)
         }
@@ -1031,17 +983,6 @@ class AntonInputMethodService : InputMethodService() {
             )
         }
 
-        if (!isSymbols) {
-            val numbers = newRow()
-            listOf("1","2","3","4","5","6","7","8","9","0").forEach { digit ->
-                addKey(numbers, digit, 1f, keyColor, keyHeight = 38) {
-                    currentInputConnection?.commitText(digit, 1)
-                    scheduleSuggestionsUpdate()
-                }
-            }
-            root.addView(numbers)
-        }
-
         rows.forEachIndexed { index, keys ->
             val row = newRow()
 
@@ -1145,7 +1086,7 @@ class AntonInputMethodService : InputMethodService() {
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
 
-        addKey(bottom, if (isSubmitAction) "↵" else "↵", 1.2f, accentColor) {
+        addKey(bottom, "Ввод", 1.2f, violetColor) {
             rememberUnknownWord(getCurrentWord())
             val connection = currentInputConnection
             if (connection != null && isSubmitAction) {
@@ -1219,36 +1160,55 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun renderSuggestionRow(root: LinearLayout) {
-        suggestionsRow?.let { oldRow ->
-            root.removeView(oldRow)
+        if (isEmailAddressContext()) {
+            suggestionsRow?.let { root.removeView(it) }
             suggestionsRow = null
+            return
         }
-
-        if (isEmailAddressContext()) return
 
         val word = getCurrentWord()
         val suggestions = (getSuggestions(word) + systemSuggestions)
             .distinctBy { it.lowercase(Locale.ROOT) }
             .filter { !it.equals(word, ignoreCase = true) }
-            .take(5)
+            .take(3)
 
-        if (suggestions.isEmpty()) return
+        if (suggestions.isEmpty()) {
+            suggestionsRow?.let { root.removeView(it) }
+            suggestionsRow = null
+            return
+        }
 
-        val row = newRow()
+        // Recreate only the suggestion strip, with three equal-width slots.
+        // Fixed slot count prevents the keyboard from shifting as suggestions change.
+        suggestionsRow?.let { oldRow -> root.removeView(oldRow) }
+        val row = newRow().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+            )
+        }
         suggestionsRow = row
-        suggestions.forEach { suggestion ->
-            addKey(
-                row, suggestion, 1f, keyColor,
-                longPressAction = {
-                    // Ask for confirmation before removing a learned word.
-                    confirmRemovePersonalWord(suggestion)
+
+        repeat(3) { index ->
+            val suggestion = suggestions.getOrNull(index)
+            if (suggestion == null) {
+                val placeholder = TextView(this).apply {
+                    text = " "
+                    visibility = View.INVISIBLE
+                    gravity = Gravity.CENTER
                 }
-            ) {
-                // A normal tap accepts the suggestion and keeps it in the personal dictionary.
-                replaceCurrentWord(suggestion)
-                systemSuggestions = emptyList()
-                requestedSpellWord = ""
-                updateSuggestions()
+                row.addView(placeholder, LinearLayout.LayoutParams(0, dp(36), 1f))
+            } else {
+                val button = addKey(
+                    row, suggestion, 1f, keyColor, keyHeight = 36,
+                    longPressAction = { confirmRemovePersonalWord(suggestion) }
+                ) {
+                    replaceCurrentWord(suggestion)
+                    systemSuggestions = emptyList()
+                    requestedSpellWord = ""
+                    updateSuggestions()
+                }
+                button.textSize = 14f
+                button.setPadding(dp(3), 0, dp(3), 0)
             }
         }
         root.addView(row, 0)
