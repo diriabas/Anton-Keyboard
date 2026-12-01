@@ -789,13 +789,60 @@ class AntonInputMethodService : InputMethodService() {
             addChristmasDecoration(root)
         }
 
-        // Keep word suggestions above the shortcut toolbar (emoji, clipboard,
-        // AI, language and settings). Do not show them in other modes.
+        // Cursor and text-editing strip inspired by the supplied keyboard reference.
+        if (!isSettings && !isAI && !isEmoji) {
+            val cursorBar = newRow()
+            addKey(cursorBar, "|<", 0.8f, keyColor, keyHeight = 28) {
+                val ic = currentInputConnection
+                val before = ic?.getTextBeforeCursor(10000, 0)?.length ?: 0
+                ic?.setSelection(before, before)
+            }
+            addKey(cursorBar, "▣", 0.8f, keyColor, keyHeight = 28) {
+                currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+            }
+            addKey(cursorBar, "↑", 0.7f, keyColor, keyHeight = 28) {
+                val ic = currentInputConnection ?: return@addKey
+                val before = ic.getTextBeforeCursor(10000, 0)?.length ?: 0
+                ic.setSelection(before, before)
+                ic.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_UP))
+                ic.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_UP))
+            }
+            addKey(cursorBar, "‹", 0.7f, keyColor, keyHeight = 28) {
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT))
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_LEFT))
+            }
+            addKey(cursorBar, "T", 0.8f, keyColor, keyHeight = 28) {
+                currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
+            }
+            addKey(cursorBar, "›", 0.7f, keyColor, keyHeight = 28) {
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+            }
+            addKey(cursorBar, "↓", 0.7f, keyColor, keyHeight = 28) {
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+                currentInputConnection?.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+            }
+            addKey(cursorBar, "▢", 0.8f, keyColor, keyHeight = 28) {
+                currentInputConnection?.performContextMenuAction(android.R.id.copy)
+            }
+            addKey(cursorBar, "📋", 0.8f, keyColor, keyHeight = 28) {
+                isSettings = false
+                showClipboard()
+            }
+            addKey(cursorBar, "|>", 0.8f, keyColor, keyHeight = 28) {
+                val ic = currentInputConnection
+                val after = ic?.getTextAfterCursor(10000, 0)?.length ?: 0
+                ic?.setSelection((ic.getTextBeforeCursor(10000, 0)?.length ?: 0) + after, (ic.getTextBeforeCursor(10000, 0)?.length ?: 0) + after)
+            }
+            root.addView(cursorBar)
+        }
+
+        // Suggestions sit directly above the key rows, as in the reference layout.
         if (!isSettings && !isAI && !isEmoji && !isSymbols) {
             showSuggestions(root)
         }
 
-        // Compact shortcut strip: no branding or language badge.
+        // Compact feature strip remains available for emoji, microphone, language and settings.
         val toolbar = newRow()
 
         addKey(toolbar, "😊", 1f, keyColor, keyHeight = 28) {
@@ -984,6 +1031,17 @@ class AntonInputMethodService : InputMethodService() {
             )
         }
 
+        if (!isSymbols) {
+            val numbers = newRow()
+            listOf("1","2","3","4","5","6","7","8","9","0").forEach { digit ->
+                addKey(numbers, digit, 1f, keyColor, keyHeight = 38) {
+                    currentInputConnection?.commitText(digit, 1)
+                    scheduleSuggestionsUpdate()
+                }
+            }
+            root.addView(numbers)
+        }
+
         rows.forEachIndexed { index, keys ->
             val row = newRow()
 
@@ -1087,7 +1145,7 @@ class AntonInputMethodService : InputMethodService() {
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
 
-        addKey(bottom, "Ввод", 1.2f, violetColor) {
+        addKey(bottom, if (isSubmitAction) "↵" else "↵", 1.2f, accentColor) {
             rememberUnknownWord(getCurrentWord())
             val connection = currentInputConnection
             if (connection != null && isSubmitAction) {
