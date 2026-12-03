@@ -415,6 +415,12 @@ class AntonInputMethodService : InputMethodService() {
             return
         }
 
+        // Finish any composing text left by the editor before starting a new dictation.
+        // This commits existing typed text instead of deleting or overwriting it.
+        try {
+            connection.finishComposingText()
+        } catch (_: Exception) {
+        }
         voiceLiveTextLength = 0
         Toast.makeText(this, "Говори — текст появится прямо в поле", Toast.LENGTH_SHORT).show()
 
@@ -496,23 +502,11 @@ class AntonInputMethodService : InputMethodService() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(5), 0, dp(5), dp(18))
+            // The IME window is already laid out above the system navigation bar.
+            // Adding the navigation-bar inset again wastes height and squeezes the bottom key row.
+            setPadding(dp(5), 0, dp(5), dp(6))
             setBackgroundColor(backgroundColor)
         }
-
-        // Keep the keyboard above Android's navigation bar / gesture area.
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            val navigationBarBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-            } else {
-                @Suppress("DEPRECATION")
-                insets.systemWindowInsetBottom
-            }
-            val safeBottom = maxOf(dp(18), navigationBarBottom + dp(8))
-            view.setPadding(dp(5), 0, dp(5), safeBottom)
-            insets
-        }
-        root.requestApplyInsets()
 
         keyboardRoot = root
         renderKeyboard(root)
