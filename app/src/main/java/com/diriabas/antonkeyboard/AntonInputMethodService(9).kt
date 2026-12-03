@@ -441,7 +441,8 @@ class AntonInputMethodService : InputMethodService() {
                 val activeConnection = currentInputConnection ?: connection
                 try {
                     // The composing phrase is replaced once, then committed once.
-                    val finalText = normalizeVoicePunctuation(recognized)
+                    // Format spelling and punctuation once, after recognition ends.
+                    val finalText = polishVoiceText(recognized)
                     if (finalText.isNotBlank()) {
                         activeConnection.setComposingText(finalText, 1)
                         activeConnection.finishComposingText()
@@ -464,21 +465,65 @@ class AntonInputMethodService : InputMethodService() {
         controller.start()
     }
 
-    // Some recognition hypotheses incorrectly put a sentence-ending mark
-    // before the first word. Move a leading mark to the end of the phrase.
-    private fun normalizeVoicePunctuation(source: String): String {
-        var text = source.trim()
-        if (text.isEmpty()) return text
-        val leading = Regex("^([?!.,…]+)\\s*").find(text)?.groupValues?.get(1).orEmpty()
-        if (leading.isNotEmpty()) {
-            text = text.drop(leading.length).trimStart()
-            if (text.isNotEmpty() && text.last() !in listOf('.', '!', '?', '…')) {
-                text += leading.first()
-            }
-        }
-        return text
-    }
+    // Vosk may put punctuation at the start of a live hypothesis.
+    // Drop it in the preview; final punctuation is handled after recognition.
+    private fun normalizeVoicePunctuation(source: String): String =
+        source.trim().replace(Regex("^[?!.,…]+\\s*"), "").trimStart()
 
+    /**
+     * Локальная обработка итоговой фразы: исправляем однозначные опечатки,
+     * нормализуем пробелы, добавляем заглавную букву и базовую пунктуацию.
+     */
+    private fun polishVoiceText(source: String): String {
+        var text = source.replace(Regex("\\s+"), " ").trim()
+        if (text.isEmpty()) return text
+
+        // Убираем знаки, которые Vosk иногда ошибочно ставит перед фразой.
+        text = text.replace(Regex("^[?!.,…]+\\s*"), "").trim()
+        if (text.isEmpty()) return ""
+
+        // Исправляем только однозначные частые ошибки распознавания.
+        val tokens = Regex("[А-Яа-яЁёA-Za-z-]+").findAll(text).toList()
+        for (match in tokens.asReversed()) {
+            val original = match.value
+            val correction = corrections[original.lowercase(Locale.ROOT)] ?: continue
+            val replacement = if (original.first().isUpperCase()) {
+                correction.replaceFirstChar { it.uppercase(Locale("ru")) }
+            } else correction
+            text = text.replaceRange(match.range, replacement)
+        }
+
+        text = text.replace(Regex("\\s+([,.!?…])"), "$1")
+            .replace(Regex("([,.!?…])(?=\\S)"), "$1 ")
+            .replace(Regex("[,;]{2,}"), ",")
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+
+        // Простая пунктуация для распространённых союзов.
+        text = text.replace(Regex("(?i)(\\S)\\s+(но|однако)\\s+"), "$1, $2 ")
+        text = text.replace(Regex("(?i)(\\S)\\s+(а)\\s+"), "$1, $2 ")
+
+        // Заглавная буква после завершённого предложения.
+        val sentenceLocale = Locale("ru")
+        text = text.replace(Regex("(^|[.!?…]\\s+)([а-яё])")) { match ->
+            match.groupValues[1] + match.groupValues[2].uppercase(sentenceLocale)
+        }
+
+        // Вопросительный знак добавляем только при явном вопросительном начале.
+        val looksLikeQuestion = Regex(
+            "(?iu)^(как|что|почему|зачем|когда|где|куда|откуда|кто|кого|кому|чей|чья|чьё|чьи|какой|какая|какое|какие|сколько|ли)\\b"
+        ).containsMatchIn(text)
+        val ending = text.lastOrNull()
+        if (ending !in listOf('.', '!', '?', '…')) {
+            text += if (looksLikeQuestion) "?" else "."
+        } else if (looksLikeQuestion && ending == '.') {
+            text = text.dropLast(1) + "?"
+        }
+
+        return text.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(sentenceLocale) else it.toString()
+        }
+    }
     /**
      * Локальная бережная обработка: исправляем только известные однозначные
      * опечатки, добавляем заглавную букву и завершающий знак предложения.
