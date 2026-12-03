@@ -88,6 +88,13 @@ internal class InKeyboardVoiceController(
         }
     }
 
+    // Cancel without committing the current hypothesis. Used when the user
+    // starts editing/deleting the live dictation text.
+    fun cancel() {
+        if (closed) return
+        close()
+    }
+
     override fun onPartialResult(hypothesis: String?) {
         val value = parse(hypothesis, "partial")
         val combined = listOf(finalizedText.toString().trim(), value).filter { it.isNotBlank() }.joinToString(" ")
