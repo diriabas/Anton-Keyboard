@@ -1384,14 +1384,46 @@ class AntonInputMethodService : InputMethodService() {
 
     private fun deleteBeforeCursor() {
         val connection = currentInputConnection ?: return
-        val selected = connection.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) {
-            connection.commitText("", 1)
-        } else {
-            connection.deleteSurroundingText(1, 0)
-            if (fallbackCurrentWord.isNotEmpty()) {
-                fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
+        try {
+            // Voice dictation uses an active composing region. Finish it first;
+            // otherwise some editors move the cursor instead of deleting a character.
+            connection.finishComposingText()
+
+            val selected = connection.getSelectedText(0)
+            if (!selected.isNullOrEmpty()) {
+                connection.commitText("", 1)
+            } else {
+                val before = connection.getTextBeforeCursor(2, 0)
+                val hasTextBeforeCursor = !before.isNullOrEmpty()
+                if (hasTextBeforeCursor) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        connection.deleteSurroundingTextInCodePoints(1, 0)
+                    } else {
+                        connection.deleteSurroundingText(1, 0)
+                    }
+                } else {
+                    // Fallback for editors that do not implement surrounding-text deletion.
+                    connection.sendKeyEvent(
+                        android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL)
+                    )
+                    connection.sendKeyEvent(
+                        android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DEL)
+                    )
+                }
             }
+        } catch (_: Exception) {
+            try {
+                connection.sendKeyEvent(
+                    android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL)
+                )
+                connection.sendKeyEvent(
+                    android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_DEL)
+                )
+            } catch (_: Exception) {
+            }
+        }
+        if (fallbackCurrentWord.isNotEmpty()) {
+            fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
         }
         updateSuggestions()
     }
