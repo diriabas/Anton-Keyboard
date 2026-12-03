@@ -1105,47 +1105,47 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun showSuggestions(root: LinearLayout) {
-        val word = getCurrentWord()
-        if (word != requestedSpellWord) {
-            requestedSpellWord = word
-            systemSuggestions = emptyList()
-            requestSystemSpellCheck(word)
+        val row = newRow().apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+            )
         }
-        val suggestions = (getSuggestions(word) + systemSuggestions)
-            .distinctBy { it.lowercase(Locale.ROOT) }
-            .filter { !it.equals(word, ignoreCase = true) }
-            .take(5)
-
-        // Do not reserve an empty 20dp row: it creates a visible gap above the keys.
-        if (suggestions.isEmpty()) return
-
-        val row = newRow()
         suggestionsRow = row
-        suggestions.forEach { suggestion ->
-            addKey(
-                row, suggestion, 1f, keyColor,
+
+        // Create the three suggestion slots once. Updating text/visibility later
+        // does not remove views or move the keys underneath the user's finger.
+        repeat(3) {
+            lateinit var suggestionButton: Button
+            suggestionButton = addKey(
+                row, " ", 1f, keyColor, keyHeight = 36,
                 longPressAction = {
-                    // Ask for confirmation before removing a learned word.
-                    confirmRemovePersonalWord(suggestion)
+                    val value = suggestionButton.tag as? String
+                    if (!value.isNullOrBlank()) confirmRemovePersonalWord(value)
                 }
             ) {
-                // A normal tap accepts the suggestion and keeps it in the personal dictionary.
-                replaceCurrentWord(suggestion)
-                updateSuggestions()
+                val value = suggestionButton.tag as? String
+                if (!value.isNullOrBlank()) {
+                    replaceCurrentWord(value)
+                    systemSuggestions = emptyList()
+                    requestedSpellWord = ""
+                    updateSuggestions()
+                }
             }
+            suggestionButton.tag = ""
+            suggestionButton.visibility = View.INVISIBLE
+            suggestionButton.textSize = 14f
+            suggestionButton.setPadding(dp(3), 0, dp(3), 0)
         }
+
         root.addView(row, 0)
+        updateSuggestionButtons()
     }
 
-    // Debounce suggestion-row rendering while typing so the keyboard does not
-    // repeatedly remove/add views between rapid consecutive taps.
     private fun scheduleSuggestionsUpdate() {
         suggestionUpdateHandler.removeCallbacks(suggestionUpdateTask)
-        suggestionUpdateHandler.postDelayed(suggestionUpdateTask, 220L)
+        suggestionUpdateHandler.postDelayed(suggestionUpdateTask, 300L)
     }
 
-    // Update only the suggestion strip; rebuilding the full keyboard on every
-    // keystroke can cause visible input lag on some devices.
     private fun updateSuggestions() {
         val root = keyboardRoot ?: return
         if (isSymbols || isEmoji || isAI || isSettings) return
@@ -1156,13 +1156,18 @@ class AntonInputMethodService : InputMethodService() {
             systemSuggestions = emptyList()
             requestSystemSpellCheck(word)
         }
-        renderSuggestionRow(root)
+        updateSuggestionButtons()
     }
 
     private fun renderSuggestionRow(root: LinearLayout) {
+        // Kept for the asynchronous spell-check callback; no view recreation.
+        updateSuggestionButtons()
+    }
+
+    private fun updateSuggestionButtons() {
+        val row = suggestionsRow ?: return
         if (isEmailAddressContext()) {
-            suggestionsRow?.let { root.removeView(it) }
-            suggestionsRow = null
+            row.visibility = View.INVISIBLE
             return
         }
 
@@ -1172,46 +1177,20 @@ class AntonInputMethodService : InputMethodService() {
             .filter { !it.equals(word, ignoreCase = true) }
             .take(3)
 
-        if (suggestions.isEmpty()) {
-            suggestionsRow?.let { root.removeView(it) }
-            suggestionsRow = null
-            return
-        }
-
-        // Recreate only the suggestion strip, with three equal-width slots.
-        // Fixed slot count prevents the keyboard from shifting as suggestions change.
-        suggestionsRow?.let { oldRow -> root.removeView(oldRow) }
-        val row = newRow().apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
-            )
-        }
-        suggestionsRow = row
-
-        repeat(3) { index ->
+        row.visibility = View.VISIBLE
+        for (index in 0 until minOf(3, row.childCount)) {
+            val button = row.getChildAt(index) as? Button ?: continue
             val suggestion = suggestions.getOrNull(index)
             if (suggestion == null) {
-                val placeholder = TextView(this).apply {
-                    text = " "
-                    visibility = View.INVISIBLE
-                    gravity = Gravity.CENTER
-                }
-                row.addView(placeholder, LinearLayout.LayoutParams(0, dp(36), 1f))
+                button.tag = ""
+                button.text = " "
+                button.visibility = View.INVISIBLE
             } else {
-                val button = addKey(
-                    row, suggestion, 1f, keyColor, keyHeight = 36,
-                    longPressAction = { confirmRemovePersonalWord(suggestion) }
-                ) {
-                    replaceCurrentWord(suggestion)
-                    systemSuggestions = emptyList()
-                    requestedSpellWord = ""
-                    updateSuggestions()
-                }
-                button.textSize = 14f
-                button.setPadding(dp(3), 0, dp(3), 0)
+                button.tag = suggestion
+                button.text = suggestion
+                button.visibility = View.VISIBLE
             }
         }
-        root.addView(row, 0)
     }
 
     private fun requestSystemSpellCheck(word: String) {
