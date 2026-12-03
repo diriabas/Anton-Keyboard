@@ -826,24 +826,24 @@ class AntonInputMethodService : InputMethodService() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     performSoftKeyboardVibration()
+                    view.alpha = 0.65f
                     applyNeonKeyPressEffect(microphoneKey, violetColor, true)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    view.alpha = 1f
                     applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                    view.performClick()
+                    Toast.makeText(this@AntonInputMethodService, "Касание микрофона получено", Toast.LENGTH_SHORT).show()
+                    launchVoiceRecognition()
                     true
                 }
                 MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                    view.alpha = 1f
                     applyNeonKeyPressEffect(microphoneKey, violetColor, false)
                     true
                 }
                 else -> true
             }
-        }
-        microphoneKey.setOnClickListener {
-            Toast.makeText(this@AntonInputMethodService, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
-            launchVoiceRecognition()
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
