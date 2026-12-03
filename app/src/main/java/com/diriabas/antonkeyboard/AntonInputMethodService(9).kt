@@ -817,22 +817,36 @@ class AntonInputMethodService : InputMethodService() {
         val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             launchVoiceRecognition()
         }
-        // The row contains keyFrame wrappers, not Button views. Make the wrapper
-        // the sole click target so Android/OEM Button dispatch cannot swallow taps.
+        // Handle microphone taps on the wrapper itself. Some OEM keyboards consume
+        // child Button click events, so use a direct touch handler for this special key.
         microphoneKey.isClickable = false
         microphoneKey.isFocusable = false
         (microphoneKey.parent as? FrameLayout)?.apply {
             isClickable = true
             isFocusable = false
-            setOnTouchListener(null)
+            setOnClickListener(null)
+            setOnTouchListener { view, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        performSoftKeyboardVibration()
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, true)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                        view.performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                        true
+                    }
+                    else -> true
+                }
+            }
             setOnClickListener {
-                performSoftKeyboardVibration()
-                applyNeonKeyPressEffect(microphoneKey, violetColor, true)
-                Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@AntonInputMethodService, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
                 launchVoiceRecognition()
-                postDelayed({
-                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                }, 110L)
             }
         }
 
