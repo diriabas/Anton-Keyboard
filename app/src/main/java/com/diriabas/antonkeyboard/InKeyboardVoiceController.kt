@@ -35,6 +35,14 @@ internal class InKeyboardVoiceController(
 
     private val executor = Executors.newSingleThreadExecutor()
     private val finalizedText = StringBuilder()
+    private val mainHandler = android.os.Handler(context.mainLooper)
+    @Volatile private var pendingLiveText = ""
+    @Volatile private var liveUpdateScheduled = false
+    private val liveUpdateTask = Runnable {
+        liveUpdateScheduled = false
+        val latest = pendingLiveText
+        if (!closed && latest.isNotBlank()) onLiveText(latest)
+    }
     private var speechService: SpeechService? = null
     private var model: Model? = null
     @Volatile private var closed = false
@@ -83,7 +91,7 @@ internal class InKeyboardVoiceController(
     override fun onPartialResult(hypothesis: String?) {
         val value = parse(hypothesis, "partial")
         val combined = listOf(finalizedText.toString().trim(), value).filter { it.isNotBlank() }.joinToString(" ")
-        if (combined.isNotBlank()) post { onLiveText(combined) }
+        if (combined.isNotBlank()) publishLiveText(combined)
     }
 
     override fun onResult(hypothesis: String?) {
@@ -91,7 +99,7 @@ internal class InKeyboardVoiceController(
         if (value.isNotBlank()) {
             if (finalizedText.isNotEmpty()) finalizedText.append(' ')
             finalizedText.append(value)
-            post { onLiveText(finalizedText.toString()) }
+            publishLiveText(finalizedText.toString())
         }
     }
 
@@ -116,9 +124,22 @@ internal class InKeyboardVoiceController(
     private fun finish() {
         if (closed) return
         val text = finalizedText.toString().trim()
+        mainHandler.removeCallbacks(liveUpdateTask)
+        liveUpdateScheduled = false
         post {
             if (text.isNotBlank()) onFinished(text)
             close()
+        }
+    }
+
+    // Vosk can emit partial hypotheses many times per second. Coalesce them so
+    // the editor is updated at most about 7 times per second instead of flooding
+    // the IME main thread and making key presses lag.
+    private fun publishLiveText(text: String) {
+        pendingLiveText = text
+        if (!liveUpdateScheduled) {
+            liveUpdateScheduled = true
+            mainHandler.postDelayed(liveUpdateTask, 140L)
         }
     }
 
@@ -173,6 +194,8 @@ internal class InKeyboardVoiceController(
     fun close() {
         if (closed) return
         closed = true
+        mainHandler.removeCallbacks(liveUpdateTask)
+        liveUpdateScheduled = false
         downloadConnection?.disconnect()
         try { speechService?.shutdown() } catch (_: Exception) {}
         speechService = null
