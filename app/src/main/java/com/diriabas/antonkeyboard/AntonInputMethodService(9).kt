@@ -1949,18 +1949,39 @@ class AntonInputMethodService : InputMethodService() {
             stateListAnimator = null
 
             if (repeatAction == null && longPressAction == null) {
-                // Use the same standard click path as the other working toolbar keys.
+                // Handle taps explicitly inside the IME window. Some Android/Huawei
+                // builds cancel Button click dispatch after touch exploration/insets changes.
+                var tapStartedInside = false
                 setOnTouchListener { view, event ->
-                    when (event.action) {
+                    when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
+                            tapStartedInside = true
                             performSoftKeyboardVibration()
                             applyNeonKeyPressEffect(view, color, true)
+                            true
                         }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                        MotionEvent.ACTION_MOVE -> {
+                            if (event.x < 0f || event.x > view.width ||
+                                event.y < 0f || event.y > view.height
+                            ) {
+                                tapStartedInside = false
+                                applyNeonKeyPressEffect(view, color, false)
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP -> {
                             applyNeonKeyPressEffect(view, color, false)
+                            if (tapStartedInside) view.performClick()
+                            tapStartedInside = false
+                            true
                         }
+                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                            tapStartedInside = false
+                            applyNeonKeyPressEffect(view, color, false)
+                            true
+                        }
+                        else -> true
                     }
-                    false
                 }
                 setOnClickListener { action() }
             } else if (repeatAction == null) {
