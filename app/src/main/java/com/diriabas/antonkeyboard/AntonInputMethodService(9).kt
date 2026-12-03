@@ -812,29 +812,9 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        val voiceAction: () -> Unit = {
+        addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
-        }
-        val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28, action = voiceAction)
-        microphoneKey.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    performSoftKeyboardVibration()
-                    applyNeonKeyPressEffect(view, violetColor, true)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    applyNeonKeyPressEffect(view, violetColor, false)
-                    voiceAction()
-                    true
-                }
-                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                    applyNeonKeyPressEffect(view, violetColor, false)
-                    true
-                }
-                else -> true
-            }
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
