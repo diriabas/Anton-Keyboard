@@ -129,6 +129,8 @@ class AntonInputMethodService : InputMethodService() {
     private var spellCheckerLocale: Locale? = null
     private var requestedSpellWord: String = ""
     private var systemSuggestions: List<String> = emptyList()
+    // Fallback for editors (including some Huawei apps) that return no text before cursor.
+    private var fallbackCurrentWord: String = ""
 
     private val clipboardHistory = mutableListOf<String>()
     private val maxClipboardItems = 20
@@ -812,7 +814,7 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
+        addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28, longPressAction = { }) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
         }
@@ -1022,6 +1024,9 @@ class AntonInputMethodService : InputMethodService() {
                     } else {
                         val value = if (emailContext) key.lowercase(Locale.ROOT) else displayLetter(key)
                         currentInputConnection?.commitText(value, 1)
+                        if (key.length == 1 && key[0].isLetter()) {
+                            fallbackCurrentWord += value
+                        }
                         // Shift is one-shot: after one typed letter, return to
                         // automatic sentence case (first letter uppercase, next lowercase).
                         if (!emailContext && key.length == 1 && key[0].isLetter()) {
@@ -1242,13 +1247,15 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun getCurrentWord(): String {
-        val before = currentInputConnection
-            ?.getTextBeforeCursor(60, 0)
-            ?.toString() ?: ""
-
-        return Regex("""[А-Яа-яЁёA-Za-z]+$""")
-            .find(before)
-            ?.value ?: ""
+        val before = try {
+            currentInputConnection?.getTextBeforeCursor(60, 0)?.toString()
+        } catch (_: Exception) {
+            null
+        }
+        val fromEditor = before?.let {
+            Regex("""[А-Яа-яЁёA-Za-z]+$""").find(it)?.value.orEmpty()
+        }.orEmpty()
+        return if (fromEditor.isNotEmpty()) fromEditor else fallbackCurrentWord
     }
 
     private fun getSuggestions(word: String): List<String> {
@@ -1324,6 +1331,7 @@ class AntonInputMethodService : InputMethodService() {
         if (word.isNotEmpty()) {
             connection.deleteSurroundingText(word.length, 0)
         }
+        fallbackCurrentWord = ""
 
         // Accepting a suggestion completes the word and inserts one trailing space,
         // so the user can immediately continue typing the next word.
@@ -1337,7 +1345,11 @@ class AntonInputMethodService : InputMethodService() {
             connection.commitText("", 1)
         } else {
             connection.deleteSurroundingText(1, 0)
+            if (fallbackCurrentWord.isNotEmpty()) {
+                fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
+            }
         }
+        updateSuggestions()
     }
 
     private fun commitSpaceWithCorrection() {
@@ -1364,6 +1376,7 @@ class AntonInputMethodService : InputMethodService() {
         }
 
         val word = getCurrentWord()
+        fallbackCurrentWord = ""
 
         if (autoCorrectionEnabled && word.isNotEmpty() &&
             personalWords.none { it.equals(word, ignoreCase = true) }) {
