@@ -828,16 +828,11 @@ class AntonInputMethodService : InputMethodService() {
                     performSoftKeyboardVibration()
                     view.alpha = 0.65f
                     applyNeonKeyPressEffect(microphoneKey, violetColor, true)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    view.alpha = 1f
-                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                    Toast.makeText(this@AntonInputMethodService, "Касание микрофона получено", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
                     launchVoiceRecognition()
                     true
                 }
-                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
                     view.alpha = 1f
                     applyNeonKeyPressEffect(microphoneKey, violetColor, false)
                     true
