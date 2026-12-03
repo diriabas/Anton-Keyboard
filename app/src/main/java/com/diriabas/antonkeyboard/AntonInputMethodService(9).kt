@@ -105,19 +105,30 @@ class AntonInputMethodService : InputMethodService() {
                 "$recognizedText "
             }
 
-            val connection = currentInputConnection ?: voiceTargetInputConnection
-            if (connection != null) {
-                val inserted = connection.commitText(textToInsert, 1)
-                voiceTargetInputConnection = null
-                if (!inserted) {
-                    Toast.makeText(this@AntonInputMethodService, "Не удалось вставить текст в поле", Toast.LENGTH_SHORT).show()
+            // The editor connection can change while the recognition Activity is on screen.
+            // Try the currently active connection first, then the one captured before launch.
+            val connections = listOfNotNull(
+                currentInputConnection,
+                voiceTargetInputConnection
+            ).distinct()
+            val inserted = connections.any { connection ->
+                try {
+                    connection.beginBatchEdit()
+                    connection.commitText(textToInsert, 1)
+                } catch (_: Exception) {
+                    false
+                } finally {
+                    try { connection.endBatchEdit() } catch (_: Exception) { }
                 }
+            }
+            voiceTargetInputConnection = null
+            if (inserted) {
                 updateSuggestions()
             } else {
                 Toast.makeText(
                     this@AntonInputMethodService,
-                    "Поле ввода больше не активно",
-                    Toast.LENGTH_SHORT
+                    "Речь распознана, но поле не приняло текст. Установи курсор в поле и повтори.",
+                    Toast.LENGTH_LONG
                 ).show()
             }
         }
