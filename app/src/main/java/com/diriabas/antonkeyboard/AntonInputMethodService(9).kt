@@ -384,53 +384,28 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun launchVoiceRecognition() {
-        // Повторное нажатие на микрофон завершает текущую диктовку.
-        inKeyboardVoiceController?.let {
-            it.stop()
-            return
-        }
-
         val connection = currentInputConnection
         if (connection == null) {
-            Toast.makeText(this, "Сначала выбери поле для ввода текста", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Сначала выбери поле для ввода текста", Toast.LENGTH_LONG).show()
             return
         }
 
-        voiceLiveTextLength = 0
-        inKeyboardVoiceController = InKeyboardVoiceController(
-            this,
-            onLiveText = { liveText ->
-                val activeConnection = currentInputConnection
-                if (activeConnection != null) {
-                    if (voiceLiveTextLength > 0) {
-                        activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
-                    }
-                    activeConnection.commitText(liveText, 1)
-                    voiceLiveTextLength = liveText.length
-                }
-            },
-            onFinished = { recognizedText ->
-                val activeConnection = currentInputConnection
-                if (activeConnection != null) {
-                    if (voiceLiveTextLength > 0) {
-                        activeConnection.deleteSurroundingText(voiceLiveTextLength, 0)
-                    }
-                    val polishedText = polishVoiceText(recognizedText)
-                    val inserted = activeConnection.commitText(polishedText, 1)
-                    voiceLiveTextLength = 0
-                    if (!inserted) {
-                        Toast.makeText(this, "Не удалось вставить распознанный текст", Toast.LENGTH_SHORT).show()
-                    } else {
-                        updateSuggestions()
-                    }
-                }
-            },
-            onClosed = {
-                inKeyboardVoiceController = null
-                voiceLiveTextLength = 0
+        // Keep the editor connection while the separate permission/recognition
+        // activity is shown. Its result is returned through voiceResultReceiver.
+        voiceTargetInputConnection = connection
+        try {
+            val intent = Intent(this, VoiceRecognitionActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-        )
-        inKeyboardVoiceController?.start()
+            startActivity(intent)
+        } catch (error: Exception) {
+            voiceTargetInputConnection = null
+            Toast.makeText(
+                this,
+                "Не удалось открыть голосовой ввод: ${error.localizedMessage ?: "ошибка"}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     /**
