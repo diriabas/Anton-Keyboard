@@ -395,28 +395,59 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun launchVoiceRecognition() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(
+                this,
+                "Разреши Klavio доступ к микрофону в настройках приложения",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        if (inKeyboardVoiceController != null) {
+            inKeyboardVoiceController?.stop()
+            return
+        }
+
         val connection = currentInputConnection
         if (connection == null) {
             Toast.makeText(this, "Сначала выбери поле для ввода текста", Toast.LENGTH_LONG).show()
             return
         }
 
-        // Keep the editor connection while the separate permission/recognition
-        // activity is shown. Its result is returned through voiceResultReceiver.
-        voiceTargetInputConnection = connection
-        try {
-            val intent = Intent(this, VoiceRecognitionActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        voiceLiveTextLength = 0
+        Toast.makeText(this, "Говори — текст появится прямо в поле", Toast.LENGTH_SHORT).show()
+
+        lateinit var controller: InKeyboardVoiceController
+        controller = InKeyboardVoiceController(
+            context = this,
+            onLiveText = { recognized ->
+                val activeConnection = currentInputConnection ?: connection
+                try {
+                    activeConnection.setComposingText(recognized, 1)
+                    voiceLiveTextLength = recognized.length
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onFinished = { recognized ->
+                val activeConnection = currentInputConnection ?: connection
+                try {
+                    // Replace the composing preview with the final committed phrase.
+                    activeConnection.commitText("$recognized ", 1)
+                    voiceLiveTextLength = 0
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Не удалось вставить распознанный текст", Toast.LENGTH_LONG).show()
+                }
+            },
+            onClosed = {
+                if (inKeyboardVoiceController === controller) {
+                    inKeyboardVoiceController = null
+                }
             }
-            startActivity(intent)
-        } catch (error: Exception) {
-            voiceTargetInputConnection = null
-            Toast.makeText(
-                this,
-                "Не удалось открыть голосовой ввод: ${error.localizedMessage ?: "ошибка"}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+        )
+        inKeyboardVoiceController = controller
+        controller.start()
     }
 
     /**
