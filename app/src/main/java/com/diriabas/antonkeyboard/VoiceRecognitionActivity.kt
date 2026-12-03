@@ -443,7 +443,8 @@ class VoiceRecognitionActivity : Activity(), RecognitionListener {
             setPackage(packageName)
             putExtra(EXTRA_VOICE_TEXT, text)
         }
-        sendBroadcast(resultIntent)
+        // Deliver the text while the IME is still attached to the editor.
+        sendOrderedBroadcast(resultIntent, null)
     }
 
     private fun showMessage(message: String) {
