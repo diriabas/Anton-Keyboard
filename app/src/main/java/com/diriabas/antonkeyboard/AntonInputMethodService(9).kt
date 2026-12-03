@@ -439,11 +439,19 @@ class AntonInputMethodService : InputMethodService() {
             onFinished = { recognized ->
                 val activeConnection = currentInputConnection ?: connection
                 try {
-                    // Replace the composing preview with the final committed phrase.
-                    activeConnection.commitText("$recognized ", 1)
+                    // The recognized phrase is already shown as composing text.
+                    // Refresh that composing region once with the final hypothesis,
+                    // then commit it; never append the whole phrase a second time.
+                    if (recognized.isNotBlank()) {
+                        activeConnection.setComposingText(recognized, 1)
+                        activeConnection.finishComposingText()
+                        activeConnection.commitText(" ", 1)
+                    } else {
+                        activeConnection.finishComposingText()
+                    }
                     voiceLiveTextLength = 0
                 } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось вставить распознанный текст", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Не удалось завершить голосовой ввод", Toast.LENGTH_LONG).show()
                 }
             },
             onClosed = {
@@ -1383,26 +1391,19 @@ class AntonInputMethodService : InputMethodService() {
     }
 
     private fun deleteBeforeCursor() {
+        // Stop live hypotheses before editing. Otherwise Vosk can immediately
+        // write the full phrase back after Backspace and make text appear duplicated.
+        inKeyboardVoiceController?.cancel()
+        inKeyboardVoiceController = null
         val connection = currentInputConnection ?: return
         try {
-            // Voice dictation uses an active composing region. Finish it first;
-            // otherwise some editors move the cursor instead of deleting a character.
             connection.finishComposingText()
-
             val selected = connection.getSelectedText(0)
             if (!selected.isNullOrEmpty()) {
                 connection.commitText("", 1)
             } else {
-                val before = connection.getTextBeforeCursor(2, 0)
-                val hasTextBeforeCursor = !before.isNullOrEmpty()
-                if (hasTextBeforeCursor) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        connection.deleteSurroundingTextInCodePoints(1, 0)
-                    } else {
-                        connection.deleteSurroundingText(1, 0)
-                    }
-                } else {
-                    // Fallback for editors that do not implement surrounding-text deletion.
+                val deleted = connection.deleteSurroundingText(1, 0)
+                if (!deleted) {
                     connection.sendKeyEvent(
                         android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL)
                     )
@@ -1422,9 +1423,7 @@ class AntonInputMethodService : InputMethodService() {
             } catch (_: Exception) {
             }
         }
-        if (fallbackCurrentWord.isNotEmpty()) {
-            fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
-        }
+        if (fallbackCurrentWord.isNotEmpty()) fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
         updateSuggestions()
     }
 
