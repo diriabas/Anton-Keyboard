@@ -814,9 +814,38 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28, longPressAction = { }) {
+        val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
+        }
+        // Route microphone touches through its outer key frame, not the inner Android Button.
+        // Some OEM IME windows intercept Button touch/click dispatch inconsistently.
+        microphoneKey.isClickable = false
+        microphoneKey.isFocusable = false
+        (microphoneKey.parent as? FrameLayout)?.apply {
+            isClickable = true
+            isFocusable = false
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        performSoftKeyboardVibration()
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, true)
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                        view.performClick()
+                        Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
+                        launchVoiceRecognition()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                        true
+                    }
+                    else -> true
+                }
+            }
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
@@ -1255,7 +1284,15 @@ class AntonInputMethodService : InputMethodService() {
         val fromEditor = before?.let {
             Regex("""[А-Яа-яЁёA-Za-z]+$""").find(it)?.value.orEmpty()
         }.orEmpty()
-        return if (fromEditor.isNotEmpty()) fromEditor else fallbackCurrentWord
+        // While this IME is typing, trust its own tracked buffer if the editor
+        // does not reflect the latest committed character yet.
+        return when {
+            fallbackCurrentWord.isNotEmpty() &&
+                (fromEditor.isEmpty() || !fromEditor.endsWith(fallbackCurrentWord, ignoreCase = true)) ->
+                fallbackCurrentWord
+            fromEditor.isNotEmpty() -> fromEditor
+            else -> fallbackCurrentWord
+        }
     }
 
     private fun getSuggestions(word: String): List<String> {
