@@ -812,9 +812,27 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        addKey(toolbar, "🎙", 0.9f, violetColor, keyHeight = 28) {
-            Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
+        val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             launchVoiceRecognition()
+        }
+        microphoneKey.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    performSoftKeyboardVibration()
+                    applyNeonKeyPressEffect(view, violetColor, true)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    applyNeonKeyPressEffect(view, violetColor, false)
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                    applyNeonKeyPressEffect(view, violetColor, false)
+                    true
+                }
+                else -> true
+            }
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
@@ -1949,39 +1967,18 @@ class AntonInputMethodService : InputMethodService() {
             stateListAnimator = null
 
             if (repeatAction == null && longPressAction == null) {
-                // Handle taps explicitly inside the IME window. Some Android/Huawei
-                // builds cancel Button click dispatch after touch exploration/insets changes.
-                var tapStartedInside = false
+                // Use the standard click path for ordinary keys.
                 setOnTouchListener { view, event ->
-                    when (event.actionMasked) {
+                    when (event.action) {
                         MotionEvent.ACTION_DOWN -> {
-                            tapStartedInside = true
                             performSoftKeyboardVibration()
                             applyNeonKeyPressEffect(view, color, true)
-                            true
                         }
-                        MotionEvent.ACTION_MOVE -> {
-                            if (event.x < 0f || event.x > view.width ||
-                                event.y < 0f || event.y > view.height
-                            ) {
-                                tapStartedInside = false
-                                applyNeonKeyPressEffect(view, color, false)
-                            }
-                            true
-                        }
-                        MotionEvent.ACTION_UP -> {
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
                             applyNeonKeyPressEffect(view, color, false)
-                            if (tapStartedInside) view.performClick()
-                            tapStartedInside = false
-                            true
                         }
-                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                            tapStartedInside = false
-                            applyNeonKeyPressEffect(view, color, false)
-                            true
-                        }
-                        else -> true
                     }
+                    false
                 }
                 setOnClickListener { action() }
             } else if (repeatAction == null) {
