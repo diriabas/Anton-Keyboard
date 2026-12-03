@@ -528,30 +528,6 @@ class AntonInputMethodService : InputMethodService() {
      * Локальная бережная обработка: исправляем только известные однозначные
      * опечатки, добавляем заглавную букву и завершающий знак предложения.
      */
-    private fun polishVoiceText(source: String): String {
-        var text = source.replace(Regex("\\s+"), " ").trim()
-        if (text.isEmpty()) return text
-
-        val tokens = Regex("[А-Яа-яЁёA-Za-z-]+").findAll(text).toList()
-        for (match in tokens.asReversed()) {
-            val original = match.value
-            val correction = corrections[original.lowercase(Locale.ROOT)] ?: continue
-            val replacement = if (original.first().isUpperCase()) {
-                correction.replaceFirstChar { it.uppercase(Locale("ru")) }
-            } else correction
-            text = text.replaceRange(match.range, replacement)
-        }
-
-        // Простая пунктуация по очевидным союзам; сложную синтаксическую
-        // пунктуацию офлайн-словарь надёжно определить не может.
-        text = text.replace(Regex("\\s+([,.!?])"), "$1")
-        text = text.replace(Regex("(?i)(\\S)\\s+(но|однако)\\s+"), "$1, $2 ")
-        text = text.replace(Regex("(?i)(\\S)\\s+(а)\\s+"), "$1, $2 ")
-
-        text = text.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }
-        if (text.lastOrNull() !in listOf('.', '!', '?', '…')) text += "."
-        return text
-    }
 
     override fun onCreateInputView(): View {
         // Match Android's navigation bar to the keyboard background.
