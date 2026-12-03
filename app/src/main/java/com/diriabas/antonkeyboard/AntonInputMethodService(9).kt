@@ -817,37 +817,14 @@ class AntonInputMethodService : InputMethodService() {
         val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             launchVoiceRecognition()
         }
-        // Handle microphone taps on the wrapper itself. Some OEM keyboards consume
-        // child Button click events, so use a direct touch handler for this special key.
-        microphoneKey.isClickable = false
+        // Keep the microphone on the same standard Button click path as the other keys.
+        // The wrapper-level touch interception could prevent the Button from receiving taps
+        // on some Android/OEM input-method windows.
+        microphoneKey.isClickable = true
         microphoneKey.isFocusable = false
-        (microphoneKey.parent as? FrameLayout)?.apply {
-            isClickable = true
-            isFocusable = false
-            setOnClickListener(null)
-            setOnTouchListener { view, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        performSoftKeyboardVibration()
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, true)
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                        view.performClick()
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                        true
-                    }
-                    else -> true
-                }
-            }
-            setOnClickListener {
-                Toast.makeText(this@AntonInputMethodService, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
-                launchVoiceRecognition()
-            }
+        microphoneKey.setOnClickListener {
+            Toast.makeText(this@AntonInputMethodService, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
+            launchVoiceRecognition()
         }
 
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
