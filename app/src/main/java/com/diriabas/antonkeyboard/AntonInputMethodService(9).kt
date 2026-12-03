@@ -430,8 +430,9 @@ class AntonInputMethodService : InputMethodService() {
             onLiveText = { recognized ->
                 val activeConnection = currentInputConnection ?: connection
                 try {
-                    activeConnection.setComposingText(recognized, 1)
-                    voiceLiveTextLength = recognized.length
+                    val displayText = normalizeVoicePunctuation(recognized)
+                    activeConnection.setComposingText(displayText, 1)
+                    voiceLiveTextLength = displayText.length
                 } catch (_: Exception) {
                     Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
                 }
@@ -439,11 +440,10 @@ class AntonInputMethodService : InputMethodService() {
             onFinished = { recognized ->
                 val activeConnection = currentInputConnection ?: connection
                 try {
-                    // The recognized phrase is already shown as composing text.
-                    // Refresh that composing region once with the final hypothesis,
-                    // then commit it; never append the whole phrase a second time.
-                    if (recognized.isNotBlank()) {
-                        activeConnection.setComposingText(recognized, 1)
+                    // The composing phrase is replaced once, then committed once.
+                    val finalText = normalizeVoicePunctuation(recognized)
+                    if (finalText.isNotBlank()) {
+                        activeConnection.setComposingText(finalText, 1)
                         activeConnection.finishComposingText()
                         activeConnection.commitText(" ", 1)
                     } else {
@@ -462,6 +462,21 @@ class AntonInputMethodService : InputMethodService() {
         )
         inKeyboardVoiceController = controller
         controller.start()
+    }
+
+    // Some recognition hypotheses incorrectly put a sentence-ending mark
+    // before the first word. Move a leading mark to the end of the phrase.
+    private fun normalizeVoicePunctuation(source: String): String {
+        var text = source.trim()
+        if (text.isEmpty()) return text
+        val leading = Regex("^([?!.,…]+)\\s*").find(text)?.groupValues?.get(1).orEmpty()
+        if (leading.isNotEmpty()) {
+            text = text.drop(leading.length).trimStart()
+            if (text.isNotEmpty() && text.last() !in listOf('.', '!', '?', '…')) {
+                text += leading.first()
+            }
+        }
+        return text
     }
 
     /**
