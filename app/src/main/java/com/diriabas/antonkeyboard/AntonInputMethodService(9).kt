@@ -815,36 +815,24 @@ class AntonInputMethodService : InputMethodService() {
         }
 
         val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
-            Toast.makeText(this, "Микрофон нажат", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
         }
-        // Route microphone touches through its outer key frame, not the inner Android Button.
-        // Some OEM IME windows intercept Button touch/click dispatch inconsistently.
+        // The row contains keyFrame wrappers, not Button views. Make the wrapper
+        // the sole click target so Android/OEM Button dispatch cannot swallow taps.
         microphoneKey.isClickable = false
         microphoneKey.isFocusable = false
         (microphoneKey.parent as? FrameLayout)?.apply {
             isClickable = true
             isFocusable = false
-            setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        performSoftKeyboardVibration()
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, true)
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                        view.performClick()
-                        Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
-                        launchVoiceRecognition()
-                        true
-                    }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                        applyNeonKeyPressEffect(microphoneKey, violetColor, false)
-                        true
-                    }
-                    else -> true
-                }
+            setOnTouchListener(null)
+            setOnClickListener {
+                performSoftKeyboardVibration()
+                applyNeonKeyPressEffect(microphoneKey, violetColor, true)
+                Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
+                launchVoiceRecognition()
+                postDelayed({
+                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                }, 110L)
             }
         }
 
@@ -1213,7 +1201,10 @@ class AntonInputMethodService : InputMethodService() {
 
         row.visibility = View.VISIBLE
         for (index in 0 until minOf(3, row.childCount)) {
-            val button = row.getChildAt(index) as? Button ?: continue
+            // addKey() inserts a FrameLayout wrapper into the row and returns
+            // the Button nested inside it. Update that nested Button.
+            val keyFrame = row.getChildAt(index) as? FrameLayout ?: continue
+            val button = keyFrame.getChildAt(0) as? Button ?: continue
             val suggestion = suggestions.getOrNull(index)
             if (suggestion == null) {
                 button.tag = ""
