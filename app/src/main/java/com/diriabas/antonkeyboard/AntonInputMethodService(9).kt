@@ -817,11 +817,30 @@ class AntonInputMethodService : InputMethodService() {
         val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
             launchVoiceRecognition()
         }
-        // Keep the microphone on the same standard Button click path as the other keys.
-        // The wrapper-level touch interception could prevent the Button from receiving taps
-        // on some Android/OEM input-method windows.
+        // Handle the microphone gesture directly on the actual Button.
+        // Do not depend on parent-frame dispatch or the default Button click synthesis.
+        microphoneKey.isEnabled = true
         microphoneKey.isClickable = true
         microphoneKey.isFocusable = false
+        microphoneKey.setOnTouchListener { view, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    performSoftKeyboardVibration()
+                    applyNeonKeyPressEffect(microphoneKey, violetColor, true)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                    view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                    true
+                }
+                else -> true
+            }
+        }
         microphoneKey.setOnClickListener {
             Toast.makeText(this@AntonInputMethodService, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
             launchVoiceRecognition()
