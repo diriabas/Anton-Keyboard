@@ -38,6 +38,7 @@ internal class InKeyboardVoiceController(
     @Volatile private var speechDetected = false
     private val silenceFinishTask = Runnable { finish() }
     @Volatile private var pendingLiveText = ""
+    @Volatile private var latestRecognizedText = ""
     @Volatile private var liveUpdateScheduled = false
     private val liveUpdateTask = Runnable {
         liveUpdateScheduled = false
@@ -154,7 +155,11 @@ internal class InKeyboardVoiceController(
     // Vosk can emit partial hypotheses many times per second. Coalesce them so
     // the editor is updated at most about 7 times per second instead of flooding
     // the IME main thread and making key presses lag.
+    /** Latest recognized words, including a partial hypothesis not yet sent to the editor. */
+    fun snapshotText(): String = latestRecognizedText
+
     private fun publishLiveText(text: String) {
+        latestRecognizedText = text
         pendingLiveText = text
         if (!liveUpdateScheduled) {
             liveUpdateScheduled = true
