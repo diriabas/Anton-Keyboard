@@ -1204,16 +1204,31 @@ class AntonInputMethodService : InputMethodService() {
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
 
         addKey(bottom, "Ввод", 1.2f, violetColor) {
-            rememberUnknownWord(getCurrentWord())
             val connection = currentInputConnection
-            if (connection != null && isSubmitAction) {
-                val handled = connection.performEditorAction(editorAction)
-                if (!handled) {
+            if (connection != null) {
+                // Finalize any composing region (especially voice dictation) before
+                // asking the editor to submit. Some editors otherwise keep the sent
+                // phrase as composing text and append subsequent input to it.
+                try { connection.finishComposingText() } catch (_: Exception) { }
+                rememberUnknownWord(getCurrentWord())
+                fallbackCurrentWord = ""
+                requestedSpellWord = ""
+                systemSuggestions = emptyList()
+
+                if (isSubmitAction) {
+                    val handled = try {
+                        connection.performEditorAction(editorAction)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!handled) {
+                        connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
+                        connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
+                    }
+                } else {
                     connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
                     connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
                 }
-            } else {
-                connection?.commitText("\n", 1)
             }
             refresh()
         }
