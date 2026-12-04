@@ -1240,34 +1240,25 @@ class AntonInputMethodService : InputMethodService() {
                 systemSuggestions = emptyList()
 
                 if (isTelegram) {
-                    val handled = try {
+                    // Telegram's send action can leave the submitted composing text in its field.
+                    // This is an explicit send-key action, so clear the current editor immediately
+                    // after dispatching SEND instead of relying on unreliable cursor snapshots.
+                    try {
                         connection.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
                     } catch (_: Exception) {
-                        false
-                    }
-                    if (!handled) {
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
                     }
-                    if (beforeSubmit.isNotEmpty() || afterSubmit.isNotEmpty()) {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            // Telegram may recreate its InputConnection after sending.
-                            // Always query the currently active connection, not the stale one.
-                            val activeConnection = currentInputConnection ?: connection
-                            try {
-                                val currentBefore = activeConnection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
-                                val currentAfter = activeConnection.getTextAfterCursor(10000, 0)?.toString().orEmpty()
-                                if (currentBefore == beforeSubmit && currentAfter == afterSubmit) {
-                                    activeConnection.beginBatchEdit()
-                                    try {
-                                        activeConnection.deleteSurroundingText(beforeSubmit.length, afterSubmit.length)
-                                    } finally {
-                                        activeConnection.endBatchEdit()
-                                    }
-                                }
-                            } catch (_: Exception) { }
-                        }, 700L)
-                    }
+                    try {
+                        connection.finishComposingText()
+                        connection.beginBatchEdit()
+                        try {
+                            connection.deleteSurroundingText(10000, 10000)
+                            connection.commitText("", 1)
+                        } finally {
+                            connection.endBatchEdit()
+                        }
+                    } catch (_: Exception) { }
                 } else if (isSubmitAction) {
                     val handled = try {
                         connection.performEditorAction(editorAction)
