@@ -36,6 +36,9 @@ internal class InKeyboardVoiceController(
     private val executor = Executors.newSingleThreadExecutor()
     private val finalizedText = StringBuilder()
     private val mainHandler = android.os.Handler(context.mainLooper)
+    private val silenceTimeoutMs = 2500L
+    @Volatile private var speechDetected = false
+    private val silenceFinishTask = Runnable { finish() }
     @Volatile private var pendingLiveText = ""
     @Volatile private var liveUpdateScheduled = false
     private val liveUpdateTask = Runnable {
@@ -97,12 +100,16 @@ internal class InKeyboardVoiceController(
 
     override fun onPartialResult(hypothesis: String?) {
         val value = parse(hypothesis, "partial")
+        if (value.isNotBlank()) speechDetected = true
+        if (speechDetected) resetSilenceFinishTimer()
         val combined = listOf(finalizedText.toString().trim(), value).filter { it.isNotBlank() }.joinToString(" ")
         if (combined.isNotBlank()) publishLiveText(combined)
     }
 
     override fun onResult(hypothesis: String?) {
         val value = parse(hypothesis, "text")
+        if (value.isNotBlank()) speechDetected = true
+        if (speechDetected) resetSilenceFinishTimer()
         if (value.isNotBlank()) {
             if (finalizedText.isNotEmpty()) finalizedText.append(' ')
             finalizedText.append(value)
@@ -132,11 +139,19 @@ internal class InKeyboardVoiceController(
         if (closed) return
         val text = finalizedText.toString().trim()
         mainHandler.removeCallbacks(liveUpdateTask)
+        mainHandler.removeCallbacks(silenceFinishTask)
         liveUpdateScheduled = false
         post {
             if (text.isNotBlank()) onFinished(text)
             close()
         }
+    }
+
+    // End dictation after a short pause once the user has started speaking.
+    // Empty partial callbacks during silence keep extending the timer until audio resumes.
+    private fun resetSilenceFinishTimer() {
+        mainHandler.removeCallbacks(silenceFinishTask)
+        mainHandler.postDelayed(silenceFinishTask, silenceTimeoutMs)
     }
 
     // Vosk can emit partial hypotheses many times per second. Coalesce them so
@@ -202,6 +217,7 @@ internal class InKeyboardVoiceController(
         if (closed) return
         closed = true
         mainHandler.removeCallbacks(liveUpdateTask)
+        mainHandler.removeCallbacks(silenceFinishTask)
         liveUpdateScheduled = false
         downloadConnection?.disconnect()
         try { speechService?.shutdown() } catch (_: Exception) {}
