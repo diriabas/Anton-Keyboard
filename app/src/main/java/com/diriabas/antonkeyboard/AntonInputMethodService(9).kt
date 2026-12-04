@@ -91,6 +91,9 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceReceiverRegistered = false
     private var voiceTargetInputConnection: InputConnection? = null
     private var inKeyboardVoiceController: InKeyboardVoiceController? = null
+    // Each dictation session is bound to the editor where it started.
+    // Late Vosk callbacks must never write into a newly focused application.
+    private var voiceSessionConnection: InputConnection? = null
     private var voiceLiveTextLength = 0
     private var voiceListening = false
 
@@ -380,7 +383,24 @@ class AntonInputMethodService : InputMethodService() {
     // That mode can replace or hide the app's own text-entry field while the IME is open.
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    override fun onFinishInput() {
+        // Stop the old dictation before Android switches this IME to another editor.
+        // Invalidate its callbacks first so they cannot write into the next app.
+        val oldConnection = voiceSessionConnection
+        voiceSessionConnection = null
+        inKeyboardVoiceController?.cancel()
+        inKeyboardVoiceController = null
+        voiceLiveTextLength = 0
+        try {
+            oldConnection?.finishComposingText()
+        } catch (_: Exception) {
+        }
+        voiceListening = false
+        super.onFinishInput()
+    }
+
     override fun onDestroy() {
+        voiceSessionConnection = null
         inKeyboardVoiceController?.close()
         inKeyboardVoiceController = null
         spellCheckerSession?.close()
@@ -423,6 +443,7 @@ class AntonInputMethodService : InputMethodService() {
         } catch (_: Exception) {
         }
         voiceLiveTextLength = 0
+        voiceSessionConnection = connection
         voiceListening = true
         refresh()
         Toast.makeText(this, "Голосовой ввод включён. Говори обычным голосом; нажми микрофон ещё раз для завершения.", Toast.LENGTH_LONG).show()
@@ -431,26 +452,28 @@ class AntonInputMethodService : InputMethodService() {
         controller = InKeyboardVoiceController(
             context = this,
             onLiveText = { recognized ->
-                val activeConnection = currentInputConnection ?: connection
+                // Use only the connection captured when this dictation began.
+                if (voiceSessionConnection !== connection) return@InKeyboardVoiceController
                 try {
                     val displayText = normalizeVoicePunctuation(recognized)
-                    activeConnection.setComposingText(displayText, 1)
+                    connection.setComposingText(displayText, 1)
                     voiceLiveTextLength = displayText.length
                 } catch (_: Exception) {
                     Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
                 }
             },
             onFinished = { recognized ->
-                val activeConnection = currentInputConnection ?: connection
+                // Ignore a completion delivered after focus moved to another editor.
+                if (voiceSessionConnection !== connection) return@InKeyboardVoiceController
                 try {
                     // commitText replaces the active composing region and commits it
                     // in one operation. Avoid finishing the composing span separately:
                     // some editors can retain stale composing state after sending.
                     val finalText = polishVoiceText(recognized)
                     if (finalText.isNotBlank()) {
-                        activeConnection.commitText("$finalText ", 1)
+                        connection.commitText("$finalText ", 1)
                     } else {
-                        activeConnection.finishComposingText()
+                        connection.finishComposingText()
                     }
                     voiceLiveTextLength = 0
                 } catch (_: Exception) {
@@ -460,6 +483,9 @@ class AntonInputMethodService : InputMethodService() {
             onClosed = {
                 if (inKeyboardVoiceController === controller) {
                     inKeyboardVoiceController = null
+                }
+                if (voiceSessionConnection === connection) {
+                    voiceSessionConnection = null
                 }
                 voiceListening = false
                 refresh()
