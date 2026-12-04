@@ -12,8 +12,6 @@ import org.vosk.android.SpeechService
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
@@ -29,7 +27,7 @@ internal class InKeyboardVoiceController(
 
     companion object {
         private const val MODEL_NAME = "vosk-model-small-ru-0.22"
-        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+        private const val MODEL_ARCHIVE = "vosk-model-small-ru-0.22.zip"
         private const val SAMPLE_RATE = 16000.0f
     }
 
@@ -49,7 +47,6 @@ internal class InKeyboardVoiceController(
     private var speechService: SpeechService? = null
     private var model: Model? = null
     @Volatile private var closed = false
-    @Volatile private var downloadConnection: HttpURLConnection? = null
 
     fun start() {
         if (closed) return
@@ -57,7 +54,7 @@ internal class InKeyboardVoiceController(
         executor.execute {
             try {
                 val directory = File(context.filesDir, MODEL_NAME)
-                if (!isModelReady(directory)) downloadAndUnpackModel(directory)
+                if (!isModelReady(directory)) unpackBundledModel(directory)
                 if (closed) return@execute
                 val loaded = Model(directory.absolutePath)
                 if (closed) {
@@ -173,32 +170,19 @@ internal class InKeyboardVoiceController(
         File(dir, "conf/model.conf").isFile &&
         File(dir, "graph/Gr.fst").isFile
 
-    private fun downloadAndUnpackModel(dir: File) {
-        val archive = File(context.cacheDir, "vosk-russian-model.zip")
-        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 30000
-            instanceFollowRedirects = true
-            requestMethod = "GET"
+    private fun unpackBundledModel(dir: File) {
+        val archive = File(context.cacheDir, MODEL_ARCHIVE)
+        context.assets.open(MODEL_ARCHIVE).use { input ->
+            FileOutputStream(archive).use { output -> input.copyTo(output) }
         }
-        downloadConnection = connection
-        try {
-            connection.connect()
-            if (connection.responseCode !in 200..299) error("Сервер модели ответил HTTP ${connection.responseCode}")
-            BufferedInputStream(connection.inputStream).use { input ->
-                FileOutputStream(archive).use { output -> input.copyTo(output) }
-            }
-        } finally {
-            connection.disconnect()
-            downloadConnection = null
-        }
+
         val parent = context.filesDir.canonicalFile
         dir.deleteRecursively()
         dir.mkdirs()
-        ZipInputStream(archive.inputStream().buffered()).use { zip ->
+        ZipInputStream(BufferedInputStream(archive.inputStream())).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
-                if (closed) throw InterruptedException("Загрузка отменена")
+                if (closed) throw InterruptedException("Распаковка отменена")
                 val destination = File(context.filesDir, entry.name).canonicalFile
                 require(destination.toPath().startsWith(parent.toPath())) { "Недопустимый путь в архиве модели" }
                 if (entry.isDirectory) destination.mkdirs() else {
@@ -210,7 +194,7 @@ internal class InKeyboardVoiceController(
             }
         }
         archive.delete()
-        check(isModelReady(dir)) { "Модель загружена не полностью" }
+        check(isModelReady(dir)) { "Встроенная модель распакована не полностью" }
     }
 
     fun close() {
@@ -219,7 +203,6 @@ internal class InKeyboardVoiceController(
         mainHandler.removeCallbacks(liveUpdateTask)
         mainHandler.removeCallbacks(silenceFinishTask)
         liveUpdateScheduled = false
-        downloadConnection?.disconnect()
         try { speechService?.shutdown() } catch (_: Exception) {}
         speechService = null
         try { model?.close() } catch (_: Exception) {}
