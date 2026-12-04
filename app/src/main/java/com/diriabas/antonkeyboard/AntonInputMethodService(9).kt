@@ -1251,19 +1251,22 @@ class AntonInputMethodService : InputMethodService() {
                     }
                     if (beforeSubmit.isNotEmpty() || afterSubmit.isNotEmpty()) {
                         Handler(Looper.getMainLooper()).postDelayed({
+                            // Telegram may recreate its InputConnection after sending.
+                            // Always query the currently active connection, not the stale one.
+                            val activeConnection = currentInputConnection ?: connection
                             try {
-                                val currentBefore = connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
-                                val currentAfter = connection.getTextAfterCursor(10000, 0)?.toString().orEmpty()
+                                val currentBefore = activeConnection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
+                                val currentAfter = activeConnection.getTextAfterCursor(10000, 0)?.toString().orEmpty()
                                 if (currentBefore == beforeSubmit && currentAfter == afterSubmit) {
-                                    connection.beginBatchEdit()
+                                    activeConnection.beginBatchEdit()
                                     try {
-                                        connection.deleteSurroundingText(beforeSubmit.length, afterSubmit.length)
+                                        activeConnection.deleteSurroundingText(beforeSubmit.length, afterSubmit.length)
                                     } finally {
-                                        connection.endBatchEdit()
+                                        activeConnection.endBatchEdit()
                                     }
                                 }
                             } catch (_: Exception) { }
-                        }, 600L)
+                        }, 700L)
                     }
                 } else if (isSubmitAction) {
                     val handled = try {
