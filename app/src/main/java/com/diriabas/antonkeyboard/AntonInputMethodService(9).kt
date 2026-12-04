@@ -98,6 +98,7 @@ class AntonInputMethodService : InputMethodService() {
     // The final callback must not insert the same phrase again after the app sends it.
     private var voiceLiveTextApplied = false
     private var voiceLiveTextLength = 0
+    private var lastVoiceLiveText = ""
     private var voiceListening = false
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
@@ -463,6 +464,7 @@ class AntonInputMethodService : InputMethodService() {
                         connection.setComposingText(displayText, 1)
                         voiceLiveTextApplied = true
                         voiceLiveTextLength = displayText.length
+                        lastVoiceLiveText = displayText
                     } catch (_: Exception) {
                         Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
                     }
@@ -476,7 +478,26 @@ class AntonInputMethodService : InputMethodService() {
                         // Do not insert it again here: the app may have sent and cleared the
                         // field while Vosk was delivering its final callback.
                         if (voiceLiveTextApplied) {
-                            connection.finishComposingText()
+                            // Replace only the exact preview still immediately before the cursor.
+                            // If the editor already sent/cleared the field, do not reinsert anything.
+                            val preview = lastVoiceLiveText
+                            val textBeforeCursor = if (preview.isNotEmpty()) {
+                                connection.getTextBeforeCursor(preview.length, 0)?.toString()
+                            } else null
+                            if (!preview.isNullOrEmpty() && textBeforeCursor == preview) {
+                                val finalText = polishVoiceText(recognized)
+                                connection.beginBatchEdit()
+                                try {
+                                    connection.deleteSurroundingText(preview.length, 0)
+                                    if (finalText.isNotBlank()) {
+                                        connection.commitText("$finalText ", 1)
+                                    }
+                                } finally {
+                                    connection.endBatchEdit()
+                                }
+                            } else {
+                                connection.finishComposingText()
+                            }
                         } else {
                             val finalText = polishVoiceText(recognized)
                             if (finalText.isNotBlank()) {
@@ -487,6 +508,7 @@ class AntonInputMethodService : InputMethodService() {
                         }
                         voiceLiveTextApplied = false
                         voiceLiveTextLength = 0
+                        lastVoiceLiveText = ""
                     } catch (_: Exception) {
                         Toast.makeText(this, "Не удалось завершить голосовой ввод", Toast.LENGTH_LONG).show()
                     }
@@ -499,6 +521,8 @@ class AntonInputMethodService : InputMethodService() {
                 if (voiceSessionConnection === connection) {
                     voiceSessionConnection = null
                     voiceLiveTextApplied = false
+                    voiceLiveTextLength = 0
+                    lastVoiceLiveText = ""
                 }
                 voiceListening = false
                 refresh()
