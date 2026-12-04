@@ -1034,35 +1034,8 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        val microphoneKey = addKey(
-            toolbar,
-            "🎙",
-            1.22f,
-            if (voiceListening) Color.rgb(255, 112, 82) else Color.rgb(0, 190, 220),
-            keyHeight = 32
-        ) {
+        addKey(toolbar, "🎙", 1f, keyColor, keyHeight = 28) {
             launchVoiceRecognition()
-        }
-        // More prominent microphone, positioned to the right of the language key.
-        microphoneKey.textSize = 21f
-        microphoneKey.setTextColor(Color.WHITE)
-        microphoneKey.isEnabled = true
-        microphoneKey.isClickable = true
-        microphoneKey.isFocusable = false
-        microphoneKey.setOnTouchListener { view, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    performSoftKeyboardVibration()
-                    view.alpha = 0.72f
-                    launchVoiceRecognition()
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                    view.alpha = 1f
-                    true
-                }
-                else -> true
-            }
         }
 
         addKey(toolbar, "⚙", 0.72f, keyColor, keyHeight = 28) {
