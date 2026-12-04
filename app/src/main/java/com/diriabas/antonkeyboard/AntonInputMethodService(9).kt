@@ -1243,9 +1243,12 @@ class AntonInputMethodService : InputMethodService() {
                     // Telegram's send action can leave the submitted composing text in its field.
                     // This is an explicit send-key action, so clear the current editor immediately
                     // after dispatching SEND instead of relying on unreliable cursor snapshots.
-                    try {
+                    val sendHandled = try {
                         connection.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
                     } catch (_: Exception) {
+                        false
+                    }
+                    if (!sendHandled) {
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
                     }
