@@ -443,13 +443,12 @@ class AntonInputMethodService : InputMethodService() {
             onFinished = { recognized ->
                 val activeConnection = currentInputConnection ?: connection
                 try {
-                    // The composing phrase is replaced once, then committed once.
-                    // Format spelling and punctuation once, after recognition ends.
+                    // commitText replaces the active composing region and commits it
+                    // in one operation. Avoid finishing the composing span separately:
+                    // some editors can retain stale composing state after sending.
                     val finalText = polishVoiceText(recognized)
                     if (finalText.isNotBlank()) {
-                        activeConnection.setComposingText(finalText, 1)
-                        activeConnection.finishComposingText()
-                        activeConnection.commitText(" ", 1)
+                        activeConnection.commitText("$finalText ", 1)
                     } else {
                         activeConnection.finishComposingText()
                     }
