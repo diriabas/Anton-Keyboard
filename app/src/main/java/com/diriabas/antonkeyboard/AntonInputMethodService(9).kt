@@ -100,6 +100,8 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceLiveTextLength = 0
     private var lastVoiceLiveText = ""
     private var voiceListening = false
+    // A Backspace-triggered recognizer shutdown must not rebuild/dismiss the IME view.
+    private var suppressVoiceCloseRefresh = false
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -543,7 +545,11 @@ class AntonInputMethodService : InputMethodService() {
                     lastVoiceLiveText = ""
                 }
                 voiceListening = false
-                refresh()
+                if (suppressVoiceCloseRefresh) {
+                    suppressVoiceCloseRefresh = false
+                } else {
+                    refresh()
+                }
             }
         )
         inKeyboardVoiceController = controller
@@ -1653,8 +1659,14 @@ class AntonInputMethodService : InputMethodService() {
     private fun deleteBeforeCursor() {
         // Stop live hypotheses before editing. Otherwise Vosk can immediately
         // write the full phrase back after Backspace and make text appear duplicated.
-        inKeyboardVoiceController?.cancel()
-        inKeyboardVoiceController = null
+        val activeVoiceController = inKeyboardVoiceController
+        if (activeVoiceController != null) {
+            // onClosed is posted asynchronously; suppress its refresh so the first
+            // Backspace press cannot recreate the IME view and dismiss the keyboard.
+            suppressVoiceCloseRefresh = true
+            activeVoiceController.cancel()
+            inKeyboardVoiceController = null
+        }
         val connection = currentInputConnection ?: return
         try {
             connection.finishComposingText()
