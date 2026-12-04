@@ -92,6 +92,7 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceTargetInputConnection: InputConnection? = null
     private var inKeyboardVoiceController: InKeyboardVoiceController? = null
     private var voiceLiveTextLength = 0
+    private var voiceListening = false
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -422,7 +423,9 @@ class AntonInputMethodService : InputMethodService() {
         } catch (_: Exception) {
         }
         voiceLiveTextLength = 0
-        Toast.makeText(this, "Говори — текст появится прямо в поле", Toast.LENGTH_SHORT).show()
+        voiceListening = true
+        refresh()
+        Toast.makeText(this, "Голосовой ввод включён. Говори обычным голосом; нажми микрофон ещё раз для завершения.", Toast.LENGTH_LONG).show()
 
         lateinit var controller: InKeyboardVoiceController
         controller = InKeyboardVoiceController(
@@ -459,6 +462,8 @@ class AntonInputMethodService : InputMethodService() {
                 if (inKeyboardVoiceController === controller) {
                     inKeyboardVoiceController = null
                 }
+                voiceListening = false
+                refresh()
             }
         )
         inKeyboardVoiceController = controller
@@ -904,7 +909,13 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        val microphoneKey = addKey(toolbar, "🎙", 1f, violetColor, keyHeight = 28) {
+        val microphoneKey = addKey(
+            toolbar,
+            if (voiceListening) "● ВКЛ" else "🎙",
+            1f,
+            if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+            keyHeight = 28
+        ) {
             launchVoiceRecognition()
         }
         // Handle the microphone gesture directly on the actual Button.
@@ -917,14 +928,21 @@ class AntonInputMethodService : InputMethodService() {
                 MotionEvent.ACTION_DOWN -> {
                     performSoftKeyboardVibration()
                     view.alpha = 0.65f
-                    applyNeonKeyPressEffect(microphoneKey, violetColor, true)
-                    Toast.makeText(this@AntonInputMethodService, "Микрофон нажат", Toast.LENGTH_SHORT).show()
+                    applyNeonKeyPressEffect(
+                        microphoneKey,
+                        if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+                        true
+                    )
                     launchVoiceRecognition()
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
                     view.alpha = 1f
-                    applyNeonKeyPressEffect(microphoneKey, violetColor, false)
+                    applyNeonKeyPressEffect(
+                        microphoneKey,
+                        if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+                        false
+                    )
                     true
                 }
                 else -> true
