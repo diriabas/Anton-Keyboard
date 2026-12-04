@@ -34,7 +34,7 @@ internal class InKeyboardVoiceController(
     private val executor = Executors.newSingleThreadExecutor()
     private val finalizedText = StringBuilder()
     private val mainHandler = android.os.Handler(context.mainLooper)
-    private val silenceTimeoutMs = 2500L
+    private val silenceTimeoutMs = 1500L
     @Volatile private var speechDetected = false
     // Stop audio capture after silence; SpeechService then delivers its final hypothesis.
     private val silenceFinishTask = Runnable { stop() }
