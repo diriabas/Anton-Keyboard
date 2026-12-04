@@ -92,7 +92,6 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceTargetInputConnection: InputConnection? = null
     private var inKeyboardVoiceController: InKeyboardVoiceController? = null
     private var voiceLiveTextLength = 0
-    private var voiceListening = false
 
     private val voiceResultReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -423,7 +422,6 @@ class AntonInputMethodService : InputMethodService() {
         } catch (_: Exception) {
         }
         voiceLiveTextLength = 0
-        voiceListening = true
         refresh()
         Toast.makeText(this, "Голосовой ввод включён. Говори обычным голосом; нажми микрофон ещё раз для завершения.", Toast.LENGTH_LONG).show()
 
@@ -462,7 +460,6 @@ class AntonInputMethodService : InputMethodService() {
                 if (inKeyboardVoiceController === controller) {
                     inKeyboardVoiceController = null
                 }
-                voiceListening = false
                 refresh()
             }
         )
@@ -911,9 +908,9 @@ class AntonInputMethodService : InputMethodService() {
 
         val microphoneKey = addKey(
             toolbar,
-            if (voiceListening) "● ВКЛ" else "🎙",
+            "🎙",
             1f,
-            if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+            violetColor,
             keyHeight = 28
         ) {
             launchVoiceRecognition()
@@ -930,7 +927,7 @@ class AntonInputMethodService : InputMethodService() {
                     view.alpha = 0.65f
                     applyNeonKeyPressEffect(
                         microphoneKey,
-                        if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+                        violetColor,
                         true
                     )
                     launchVoiceRecognition()
@@ -940,7 +937,7 @@ class AntonInputMethodService : InputMethodService() {
                     view.alpha = 1f
                     applyNeonKeyPressEffect(
                         microphoneKey,
-                        if (voiceListening) Color.rgb(220, 55, 75) else violetColor,
+                        violetColor,
                         false
                     )
                     true
