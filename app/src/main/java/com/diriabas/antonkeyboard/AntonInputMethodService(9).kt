@@ -100,6 +100,7 @@ class AntonInputMethodService : InputMethodService() {
     private var voiceLiveTextLength = 0
     private var lastVoiceLiveText = ""
     private var voiceListening = false
+    private var voiceStarting = false
     // A Backspace-triggered recognizer shutdown must not rebuild/dismiss the IME view.
     private var suppressVoiceCloseRefresh = false
 
@@ -463,9 +464,10 @@ class AntonInputMethodService : InputMethodService() {
         voiceLiveTextLength = 0
         voiceLiveTextApplied = false
         voiceSessionConnection = connection
-        voiceListening = true
+        voiceListening = false
+        voiceStarting = true
         refresh()
-        // No success toast: the microphone state is already visible on the keyboard.
+        // Show a waiting state until the microphone is actually recording.
 
         lateinit var controller: InKeyboardVoiceController
         controller = InKeyboardVoiceController(
@@ -534,6 +536,13 @@ class AntonInputMethodService : InputMethodService() {
                     }
                 }
             },
+            onReady = {
+                if (voiceSessionConnection === connection && inKeyboardVoiceController === controller) {
+                    voiceStarting = false
+                    voiceListening = true
+                    refresh()
+                }
+            },
             onClosed = {
                 if (inKeyboardVoiceController === controller) {
                     inKeyboardVoiceController = null
@@ -545,6 +554,7 @@ class AntonInputMethodService : InputMethodService() {
                     lastVoiceLiveText = ""
                 }
                 voiceListening = false
+                voiceStarting = false
                 if (suppressVoiceCloseRefresh) {
                     suppressVoiceCloseRefresh = false
                 } else {
@@ -1034,7 +1044,7 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        addKey(toolbar, "🎙", 1f, keyColor, keyHeight = 28) {
+        addKey(toolbar, if (voiceStarting) "…" else if (voiceListening) "■" else "🎙", 1f, keyColor, keyHeight = 28) {
             launchVoiceRecognition()
         }
 
