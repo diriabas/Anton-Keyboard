@@ -467,8 +467,19 @@ class AntonInputMethodService : InputMethodService() {
 
     // Vosk may put punctuation at the start of a live hypothesis.
     // Drop it in the preview; final punctuation is handled after recognition.
-    private fun normalizeVoicePunctuation(source: String): String =
-        source.trim().replace(Regex("^[?!.,…]+\\s*"), "").trimStart()
+    private fun normalizeVoicePunctuation(source: String): String {
+        val locale = Locale("ru")
+        val text = source.trim()
+            .replace(Regex("^[?!.,…]+\\s*"), "")
+            .replace(Regex("\\s+([,!?…])"), "$1")
+            .replace(Regex("([,!?…])(?=\\S)"), "$1 ")
+            .trim()
+        return text.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(locale) else it.toString()
+        }.replace(Regex("([.!?…]\\s+)([а-яё])")) { match ->
+            match.groupValues[1] + match.groupValues[2].uppercase(locale)
+        }
+    }
 
     /**
      * Локальная обработка итоговой фразы: исправляем однозначные опечатки,
@@ -559,9 +570,20 @@ class AntonInputMethodService : InputMethodService() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // The IME window is already laid out above the system navigation bar.
-            // Adding the navigation-bar inset again wastes height and squeezes the bottom key row.
+            // Some Android 15/16 devices draw the system navigation area over
+            // the bottom of the IME. Reserve its actual inset so the last key row
+            // remains fully visible instead of sitting underneath the gesture bar.
             setPadding(dp(5), 0, dp(5), dp(6))
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bottomInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                } else {
+                    @Suppress("DEPRECATION")
+                    insets.systemWindowInsetBottom
+                }
+                view.setPadding(dp(5), 0, dp(5), dp(6) + bottomInset)
+                insets
+            }
             setBackgroundColor(backgroundColor)
         }
 
