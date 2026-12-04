@@ -488,9 +488,15 @@ class AntonInputMethodService : InputMethodService() {
                                 val finalText = polishVoiceText(recognized)
                                 connection.beginBatchEdit()
                                 try {
-                                    connection.deleteSurroundingText(preview.length, 0)
                                     if (finalText.isNotBlank()) {
-                                        connection.commitText("$finalText ", 1)
+                                        // Replace the active composing preview in place. This avoids
+                                        // leaving the raw Vosk hypothesis when the editor tracks
+                                        // composing text separately from committed text.
+                                        connection.setComposingText(finalText, 1)
+                                        connection.finishComposingText()
+                                        connection.commitText(" ", 1)
+                                    } else {
+                                        connection.finishComposingText()
                                     }
                                 } finally {
                                     connection.endBatchEdit()
@@ -579,11 +585,34 @@ class AntonInputMethodService : InputMethodService() {
 
         // Запятые ставим только в достаточно однозначных конструкциях.
         // Не вставляем запятую перед союзом, если он начинает предложение.
-        text = text.replace(Regex("(?i)(\\S)\\s+(но|однако|а)\\s+"), "$1, $2 ")
+        text = text.replace(Regex("(?i)(\\S)\\s+(но|однако|а|поэтому)\\s+"), "$1, $2 ")
         text = text.replace(
             Regex("(?iu)(\\S)\\s+(потому что|так как|хотя|если|когда|чтобы)\\s+"),
             "$1, $2 "
         )
+
+        // Частые разговорные границы: приветствие и самостоятельный вопрос
+        // «как у тебя дела» перед переходом к следующей мысли.
+        text = text.replace(
+            Regex("(?iu)^(привет|здравствуйте|доброе утро|добрый день|добрый вечер)\\s+"),
+            "$1, "
+        )
+        text = text.replace(
+            Regex("(?iu)(как у тебя дела)\\s+(?=(сегодня|завтра|вчера|сейчас|погода|поэтому|скажи|скажите)\\b)"),
+            "$1? "
+        )
+        text = text.replace(
+            Regex("(?iu)(\\S)\\s+(скажи|скажите)\\s+(?=пожалуйста\\b)"),
+            "$1. $2 "
+        )
+        text = text.replace(
+            Regex("(?iu)\\b(скажи|скажите)\\s+пожалуйста\\s+"),
+            "$1, пожалуйста, "
+        )
+
+        // Исправляем несколько однозначных ошибок согласования,
+        // не применяя широкую автозамену ко всем словам.
+        text = text.replace(Regex("(?iu)\\bготова\\s+(приложение|сообщение|обновление)\\b"), "готово $1")
 
         // Убираем повторные знаки и пробелы, сохраняя смысловую пунктуацию Vosk.
         text = text.replace(Regex("([.!?…])[,;]+"), "$1")
@@ -602,7 +631,7 @@ class AntonInputMethodService : InputMethodService() {
         // Расширенный, но намеренно ограниченный список явных вопросительных начал.
         // Не пытаемся угадывать вопрос по одному слову внутри длинной фразы.
         val looksLikeQuestion = Regex(
-            "(?iu)^(как|что|почему|зачем|когда|где|куда|откуда|кто|кого|кому|чей|чья|чьё|чьи|какой|какая|какое|какие|сколько|ли|можно ли|нужно ли|правда ли|не могли бы|подскажите[,]? пожалуйста[,]? как|скажите[,]? пожалуйста[,]? где)\\b"
+            "(?iu)^(как|что|почему|зачем|когда|где|куда|откуда|кто|кого|кому|чей|чья|чьё|чьи|какой|какая|какое|какие|сколько|ли|можно ли|нужно ли|правда ли|не могли бы|подскажите[,]? пожалуйста[,]? как|скажите[,]? пожалуйста[,]? где|скажи[,]? пожалуйста[,]? когда)\\b"
         ).containsMatchIn(text)
         val ending = text.lastOrNull()
         if (ending !in listOf('.', '!', '?', '…')) {
