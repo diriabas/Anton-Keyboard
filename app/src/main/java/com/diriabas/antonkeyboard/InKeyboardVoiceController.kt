@@ -1,7 +1,6 @@
 package com.diriabas.antonkeyboard
 
 import android.content.Context
-import android.widget.Toast
 import org.json.JSONObject
 import org.vosk.LibVosk
 import org.vosk.LogLevel
@@ -36,7 +35,8 @@ internal class InKeyboardVoiceController(
     private val mainHandler = android.os.Handler(context.mainLooper)
     private val silenceTimeoutMs = 2500L
     @Volatile private var speechDetected = false
-    private val silenceFinishTask = Runnable { finish() }
+    // Stop audio capture after silence; SpeechService then delivers its final hypothesis.
+    private val silenceFinishTask = Runnable { stop() }
     @Volatile private var pendingLiveText = ""
     @Volatile private var latestRecognizedText = ""
     @Volatile private var liveUpdateScheduled = false
@@ -51,7 +51,6 @@ internal class InKeyboardVoiceController(
 
     fun start() {
         if (closed) return
-        Toast.makeText(context, "Запускаю голосовой ввод…", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
                 val directory = File(context.filesDir, MODEL_NAME)
@@ -98,16 +97,20 @@ internal class InKeyboardVoiceController(
 
     override fun onPartialResult(hypothesis: String?) {
         val value = parse(hypothesis, "partial")
-        if (value.isNotBlank()) speechDetected = true
-        if (speechDetected) resetSilenceFinishTimer()
+        if (value.isNotBlank()) {
+            speechDetected = true
+            resetSilenceFinishTimer()
+        }
         val combined = listOf(finalizedText.toString().trim(), value).filter { it.isNotBlank() }.joinToString(" ")
         if (combined.isNotBlank()) publishLiveText(combined)
     }
 
     override fun onResult(hypothesis: String?) {
         val value = parse(hypothesis, "text")
-        if (value.isNotBlank()) speechDetected = true
-        if (speechDetected) resetSilenceFinishTimer()
+        if (value.isNotBlank()) {
+            speechDetected = true
+            resetSilenceFinishTimer()
+        }
         if (value.isNotBlank()) {
             if (finalizedText.isNotEmpty()) finalizedText.append(' ')
             finalizedText.append(value)
@@ -145,8 +148,8 @@ internal class InKeyboardVoiceController(
         }
     }
 
-    // End dictation after a short pause once the user has started speaking.
-    // Empty partial callbacks during silence keep extending the timer until audio resumes.
+    // End dictation after a short pause once speech has been recognized.
+    // Empty hypotheses do not reset the timer, so silence can actually stop the microphone.
     private fun resetSilenceFinishTimer() {
         mainHandler.removeCallbacks(silenceFinishTask)
         mainHandler.postDelayed(silenceFinishTask, silenceTimeoutMs)
