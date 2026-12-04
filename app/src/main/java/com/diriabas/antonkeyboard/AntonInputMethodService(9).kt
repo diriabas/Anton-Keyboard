@@ -1226,9 +1226,10 @@ class AntonInputMethodService : InputMethodService() {
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
 
-        // Telegram shows its own send arrow, so offer an explicit send key in Klavio.
-        // It sends through the editor action and clears only the exact submitted text.
-        addKey(bottom, if (isTelegram) "Отпр." else "Ввод", 1.2f, violetColor) {
+        // Use the editor's SEND action in any app that exposes it.
+        // Telegram is handled explicitly because its editor may not expose SEND consistently.
+        val useSendAction = isTelegram || editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+        addKey(bottom, if (useSendAction) "Отпр." else "Ввод", 1.2f, violetColor) {
             val connection = currentInputConnection
             if (connection != null) {
                 val beforeSubmit = try { connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty() } catch (_: Exception) { "" }
@@ -1239,10 +1240,9 @@ class AntonInputMethodService : InputMethodService() {
                 requestedSpellWord = ""
                 systemSuggestions = emptyList()
 
-                if (isTelegram) {
-                    // Telegram's send action can leave the submitted composing text in its field.
-                    // This is an explicit send-key action, so clear the current editor immediately
-                    // after dispatching SEND instead of relying on unreliable cursor snapshots.
+                if (useSendAction) {
+                    // This is an explicit send-key action. Clear the current editor after dispatching
+                    // SEND instead of relying on unreliable cursor snapshots.
                     val sendHandled = try {
                         connection.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
                     } catch (_: Exception) {
