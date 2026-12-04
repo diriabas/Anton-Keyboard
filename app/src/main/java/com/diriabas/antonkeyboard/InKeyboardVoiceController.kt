@@ -22,6 +22,7 @@ internal class InKeyboardVoiceController(
     private val context: Context,
     private val onLiveText: (String) -> Unit,
     private val onFinished: (String) -> Unit,
+    private val onReady: () -> Unit,
     private val onClosed: () -> Unit
 ) : RecognitionListener {
 
@@ -68,6 +69,7 @@ internal class InKeyboardVoiceController(
                 speechService = SpeechService(recognizer, SAMPLE_RATE)
                 finalizedText.setLength(0)
                 speechService?.startListening(this, 120000)
+                post { onReady() }
             } catch (e: Exception) {
                 post {
                     Toast.makeText(context, "Не удалось запустить голосовой ввод: ${e.localizedMessage ?: "ошибка"}", Toast.LENGTH_LONG).show()
