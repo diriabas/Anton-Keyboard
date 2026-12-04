@@ -1025,46 +1025,6 @@ class AntonInputMethodService : InputMethodService() {
             showClipboard()
         }
 
-        val microphoneKey = addKey(
-            toolbar,
-            "🎙",
-            1f,
-            if (voiceListening) lighten(violetColor, 1.22f) else violetColor,
-            keyHeight = 28
-        ) {
-            launchVoiceRecognition()
-        }
-        // Handle the microphone gesture directly on the actual Button.
-        // Do not depend on parent-frame dispatch or the default Button click synthesis.
-        microphoneKey.isEnabled = true
-        microphoneKey.isClickable = true
-        microphoneKey.isFocusable = false
-        microphoneKey.setOnTouchListener { view, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    performSoftKeyboardVibration()
-                    view.alpha = 0.65f
-                    applyNeonKeyPressEffect(
-                        microphoneKey,
-                        if (voiceListening) lighten(violetColor, 1.22f) else violetColor,
-                        true
-                    )
-                    launchVoiceRecognition()
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
-                    view.alpha = 1f
-                    applyNeonKeyPressEffect(
-                        microphoneKey,
-                        if (voiceListening) lighten(violetColor, 1.22f) else violetColor,
-                        false
-                    )
-                    true
-                }
-                else -> true
-            }
-        }
-
         addKey(toolbar, "🌐", 1f, keyColor, keyHeight = 28) {
             isRussian = !isRussian
             isSymbols = false
@@ -1072,6 +1032,37 @@ class AntonInputMethodService : InputMethodService() {
             isAI = false
             isSettings = false
             refresh()
+        }
+
+        val microphoneKey = addKey(
+            toolbar,
+            "🎙",
+            1.22f,
+            if (voiceListening) Color.rgb(255, 112, 82) else Color.rgb(0, 190, 220),
+            keyHeight = 32
+        ) {
+            launchVoiceRecognition()
+        }
+        // More prominent microphone, positioned to the right of the language key.
+        microphoneKey.textSize = 21f
+        microphoneKey.setTextColor(Color.WHITE)
+        microphoneKey.isEnabled = true
+        microphoneKey.isClickable = true
+        microphoneKey.isFocusable = false
+        microphoneKey.setOnTouchListener { view, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    performSoftKeyboardVibration()
+                    view.alpha = 0.72f
+                    launchVoiceRecognition()
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE -> {
+                    view.alpha = 1f
+                    true
+                }
+                else -> true
+            }
         }
 
         addKey(toolbar, "⚙", 0.72f, keyColor, keyHeight = 28) {
