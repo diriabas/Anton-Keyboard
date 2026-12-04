@@ -148,6 +148,8 @@ class AntonInputMethodService : InputMethodService() {
     private var spellCheckerLocale: Locale? = null
     private var requestedSpellWord: String = ""
     private var systemSuggestions: List<String> = emptyList()
+    // Keep the suggestion strip hidden throughout a Backspace sequence.
+    private var suppressSuggestionsWhileDeleting = false
     // Fallback for editors (including some Huawei apps) that return no text before cursor.
     private var fallbackCurrentWord: String = ""
 
@@ -1255,6 +1257,7 @@ class AntonInputMethodService : InputMethodService() {
                     } else {
                         val value = if (emailContext) key.lowercase(Locale.ROOT) else displayLetter(key)
                         currentInputConnection?.commitText(value, 1)
+                        suppressSuggestionsWhileDeleting = false
                         if (key.length == 1 && key[0].isLetter()) {
                             fallbackCurrentWord += value
                         }
@@ -1280,10 +1283,9 @@ class AntonInputMethodService : InputMethodService() {
                     "⌫",
                     1.3f,
                     violetColor,
-                    repeatAction = { deleteBeforeCursor(); updateSuggestions() }
+                    repeatAction = { deleteBeforeCursor() }
                 ) {
                     deleteBeforeCursor()
-                    updateSuggestions()
                 }
             }
 
@@ -1443,6 +1445,11 @@ class AntonInputMethodService : InputMethodService() {
 
     private fun updateSuggestions() {
         val root = keyboardRoot ?: return
+        if (suppressSuggestionsWhileDeleting) {
+            suggestionsRow?.visibility = View.INVISIBLE
+            suggestionUpdateHandler.removeCallbacks(suggestionUpdateTask)
+            return
+        }
         if (isSymbols || isEmoji || isAI || isSettings) return
 
         val word = getCurrentWord()
@@ -1461,6 +1468,10 @@ class AntonInputMethodService : InputMethodService() {
 
     private fun updateSuggestionButtons() {
         val row = suggestionsRow ?: return
+        if (suppressSuggestionsWhileDeleting) {
+            row.visibility = View.INVISIBLE
+            return
+        }
         if (isEmailAddressContext()) {
             row.visibility = View.INVISIBLE
             return
@@ -1673,7 +1684,10 @@ class AntonInputMethodService : InputMethodService() {
             }
         }
         if (fallbackCurrentWord.isNotEmpty()) fallbackCurrentWord = fallbackCurrentWord.dropLast(1)
-        updateSuggestions()
+        suppressSuggestionsWhileDeleting = true
+        suggestionUpdateHandler.removeCallbacks(suggestionUpdateTask)
+        systemSuggestions = emptyList()
+        suggestionsRow?.visibility = View.INVISIBLE
     }
 
     private fun commitSpaceWithCorrection() {
