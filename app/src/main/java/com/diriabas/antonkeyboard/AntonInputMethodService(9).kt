@@ -391,14 +391,24 @@ class AntonInputMethodService : InputMethodService() {
         // Stop the old dictation before Android switches this IME to another editor.
         // Invalidate its callbacks first so they cannot write into the next app.
         val oldConnection = voiceSessionConnection
+        // Capture the most recent Vosk hypothesis before cancelling the recognizer.
+        // A partial result may still be waiting in the controller's coalescing queue.
+        val savedVoiceText = inKeyboardVoiceController?.snapshotText().orEmpty()
         voiceSessionConnection = null
         inKeyboardVoiceController?.cancel()
         inKeyboardVoiceController = null
         voiceLiveTextLength = 0
         try {
+            if (oldConnection != null && savedVoiceText.isNotBlank()) {
+                // Commit the latest recognized fragment into the current editor so
+                // Android can preserve it when the screen/activity is recreated.
+                oldConnection.setComposingText(normalizeVoicePunctuation(savedVoiceText), 1)
+            }
             oldConnection?.finishComposingText()
         } catch (_: Exception) {
         }
+        voiceLiveTextApplied = false
+        lastVoiceLiveText = ""
         voiceListening = false
         super.onFinishInput()
     }
