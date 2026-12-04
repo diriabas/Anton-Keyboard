@@ -94,6 +94,9 @@ class AntonInputMethodService : InputMethodService() {
     // Each dictation session is bound to the editor where it started.
     // Late Vosk callbacks must never write into a newly focused application.
     private var voiceSessionConnection: InputConnection? = null
+    // True once a live hypothesis has already been placed in the editor.
+    // The final callback must not insert the same phrase again after the app sends it.
+    private var voiceLiveTextApplied = false
     private var voiceLiveTextLength = 0
     private var voiceListening = false
 
@@ -443,6 +446,7 @@ class AntonInputMethodService : InputMethodService() {
         } catch (_: Exception) {
         }
         voiceLiveTextLength = 0
+        voiceLiveTextApplied = false
         voiceSessionConnection = connection
         voiceListening = true
         refresh()
@@ -457,6 +461,7 @@ class AntonInputMethodService : InputMethodService() {
                     try {
                         val displayText = normalizeVoicePunctuation(recognized)
                         connection.setComposingText(displayText, 1)
+                        voiceLiveTextApplied = true
                         voiceLiveTextLength = displayText.length
                     } catch (_: Exception) {
                         Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
@@ -467,15 +472,20 @@ class AntonInputMethodService : InputMethodService() {
                 // Ignore a completion delivered after focus moved to another editor.
                 if (voiceSessionConnection === connection) {
                     try {
-                        // commitText replaces the active composing region and commits it
-                        // in one operation. Avoid finishing the composing span separately:
-                        // some editors can retain stale composing state after sending.
-                        val finalText = polishVoiceText(recognized)
-                        if (finalText.isNotBlank()) {
-                            connection.commitText("$finalText ", 1)
-                        } else {
+                        // Live hypotheses have already placed this phrase in the editor.
+                        // Do not insert it again here: the app may have sent and cleared the
+                        // field while Vosk was delivering its final callback.
+                        if (voiceLiveTextApplied) {
                             connection.finishComposingText()
+                        } else {
+                            val finalText = polishVoiceText(recognized)
+                            if (finalText.isNotBlank()) {
+                                connection.commitText("$finalText ", 1)
+                            } else {
+                                connection.finishComposingText()
+                            }
                         }
+                        voiceLiveTextApplied = false
                         voiceLiveTextLength = 0
                     } catch (_: Exception) {
                         Toast.makeText(this, "Не удалось завершить голосовой ввод", Toast.LENGTH_LONG).show()
@@ -488,6 +498,7 @@ class AntonInputMethodService : InputMethodService() {
                 }
                 if (voiceSessionConnection === connection) {
                     voiceSessionConnection = null
+                    voiceLiveTextApplied = false
                 }
                 voiceListening = false
                 refresh()
