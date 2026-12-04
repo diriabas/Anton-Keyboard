@@ -1224,9 +1224,10 @@ class AntonInputMethodService : InputMethodService() {
         addKey(bottom, "Ввод", 1.2f, violetColor) {
             val connection = currentInputConnection
             if (connection != null) {
-                // Finalize any composing region (especially voice dictation) before
-                // asking the editor to submit. Some editors otherwise keep the sent
-                // phrase as composing text and append subsequent input to it.
+                // Save the exact text around the cursor before submitting.
+                // Some editors accept SEND/DONE but leave the submitted phrase in the field.
+                val beforeSubmit = try { connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty() } catch (_: Exception) { "" }
+                val afterSubmit = try { connection.getTextAfterCursor(10000, 0)?.toString().orEmpty() } catch (_: Exception) { "" }
                 try { connection.finishComposingText() } catch (_: Exception) { }
                 rememberUnknownWord(getCurrentWord())
                 fallbackCurrentWord = ""
@@ -1242,6 +1243,23 @@ class AntonInputMethodService : InputMethodService() {
                     if (!handled) {
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
+                    } else if (beforeSubmit.isNotEmpty() || afterSubmit.isNotEmpty()) {
+                        // Clear only if the editor still contains exactly the same text.
+                        // If it cleared itself or new text was entered, leave it untouched.
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            try {
+                                val currentBefore = connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
+                                val currentAfter = connection.getTextAfterCursor(10000, 0)?.toString().orEmpty()
+                                if (currentBefore == beforeSubmit && currentAfter == afterSubmit) {
+                                    connection.beginBatchEdit()
+                                    try {
+                                        connection.deleteSurroundingText(beforeSubmit.length, afterSubmit.length)
+                                    } finally {
+                                        connection.endBatchEdit()
+                                    }
+                                }
+                            } catch (_: Exception) { }
+                        }, 350L)
                     }
                 } else {
                     connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
