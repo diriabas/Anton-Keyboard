@@ -453,31 +453,33 @@ class AntonInputMethodService : InputMethodService() {
             context = this,
             onLiveText = { recognized ->
                 // Use only the connection captured when this dictation began.
-                if (voiceSessionConnection !== connection) return@InKeyboardVoiceController
-                try {
-                    val displayText = normalizeVoicePunctuation(recognized)
-                    connection.setComposingText(displayText, 1)
-                    voiceLiveTextLength = displayText.length
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
+                if (voiceSessionConnection === connection) {
+                    try {
+                        val displayText = normalizeVoicePunctuation(recognized)
+                        connection.setComposingText(displayText, 1)
+                        voiceLiveTextLength = displayText.length
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "Не удалось показать распознанную речь", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onFinished = { recognized ->
                 // Ignore a completion delivered after focus moved to another editor.
-                if (voiceSessionConnection !== connection) return@InKeyboardVoiceController
-                try {
-                    // commitText replaces the active composing region and commits it
-                    // in one operation. Avoid finishing the composing span separately:
-                    // some editors can retain stale composing state after sending.
-                    val finalText = polishVoiceText(recognized)
-                    if (finalText.isNotBlank()) {
-                        connection.commitText("$finalText ", 1)
-                    } else {
-                        connection.finishComposingText()
+                if (voiceSessionConnection === connection) {
+                    try {
+                        // commitText replaces the active composing region and commits it
+                        // in one operation. Avoid finishing the composing span separately:
+                        // some editors can retain stale composing state after sending.
+                        val finalText = polishVoiceText(recognized)
+                        if (finalText.isNotBlank()) {
+                            connection.commitText("$finalText ", 1)
+                        } else {
+                            connection.finishComposingText()
+                        }
+                        voiceLiveTextLength = 0
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "Не удалось завершить голосовой ввод", Toast.LENGTH_LONG).show()
                     }
-                    voiceLiveTextLength = 0
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось завершить голосовой ввод", Toast.LENGTH_LONG).show()
                 }
             },
             onClosed = {
