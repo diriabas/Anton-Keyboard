@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build:
@@ -14,6 +15,36 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Keep only the newest artifact of each type
+        if: github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner: context.repo.owner, repo: context.repo.repo, per_page: 100 }
+            );
+            const newestByName = new Map();
+            for (const artifact of artifacts.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))) {
+              if (!newestByName.has(artifact.name)) newestByName.set(artifact.name, artifact.id);
+            }
+            const keep = new Set(newestByName.values());
+            core.info(`Found ${artifacts.length} artifacts; preserving ${keep.size} newest artifact(s), one per name.`);
+            for (const artifact of artifacts) {
+              if (keep.has(artifact.id)) continue;
+              try {
+                await github.rest.actions.deleteArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: artifact.id
+                });
+                core.info(`Deleted old ${artifact.name} (${artifact.id})`);
+              } catch (error) {
+                if (error.status === 404) continue;
+                throw error;
+              }
+            }
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -63,6 +94,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 7
           name: AntonKeyboard-Signed-APK
           path: app/build/outputs/apk/debug/AntonKeyboard.apk
           if-no-files-found: error
