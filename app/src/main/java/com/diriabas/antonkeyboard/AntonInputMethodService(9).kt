@@ -465,7 +465,7 @@ class AntonInputMethodService : InputMethodService() {
         voiceSessionConnection = connection
         voiceListening = true
         refresh()
-        Toast.makeText(this, "Голосовой ввод включён. Говори обычным голосом; нажми микрофон ещё раз для завершения.", Toast.LENGTH_LONG).show()
+        // No success toast: the microphone state is already visible on the keyboard.
 
         lateinit var controller: InKeyboardVoiceController
         controller = InKeyboardVoiceController(
@@ -649,12 +649,19 @@ class AntonInputMethodService : InputMethodService() {
         // Расширенный, но намеренно ограниченный список явных вопросительных начал.
         // Не пытаемся угадывать вопрос по одному слову внутри длинной фразы.
         val looksLikeQuestion = Regex(
-            "(?iu)^(как|что|почему|зачем|когда|где|куда|откуда|кто|кого|кому|чей|чья|чьё|чьи|какой|какая|какое|какие|сколько|ли|можно ли|нужно ли|правда ли|не могли бы|подскажите[,]? пожалуйста[,]? как|скажите[,]? пожалуйста[,]? где|скажи[,]? пожалуйста[,]? когда)\\b"
+            "(?iu)^(как|что|почему|зачем|когда|где|куда|откуда|кто|кого|кому|чей|чья|чьё|чьи|какой|какая|какое|какие|сколько|ли|можно ли|нужно ли|правда ли|не могли бы|не подскажешь|подскажите[,]? пожалуйста[,]? как|скажите[,]? пожалуйста[,]? где|скажи[,]? пожалуйста[,]? когда|есть ли|будет ли|получится ли|сможешь ли|знаешь ли)\\b"
         ).containsMatchIn(text)
+        // Common conversational questions are often spoken without a clear interrogative
+        // word at the beginning. These patterns are deliberately limited to avoid
+        // turning ordinary statements beginning with "ты" or "вы" into questions.
+        val conversationalQuestion = Regex(
+            "(?iu)^(а\\s+)?(ты|вы)\\s+(можешь|можете|знаешь|знаете|поможешь|поможете|сможешь|сможете|будешь|будете|хочешь|хотите|согласен|согласны)\\b"
+        ).containsMatchIn(text) ||
+            Regex("(?iu)\\b(или нет|не так ли)\\s*$").containsMatchIn(text)
         val ending = text.lastOrNull()
         if (ending !in listOf('.', '!', '?', '…')) {
-            text += if (looksLikeQuestion) "?" else "."
-        } else if (looksLikeQuestion && ending == '.') {
+            text += if (looksLikeQuestion || conversationalQuestion) "?" else "."
+        } else if ((looksLikeQuestion || conversationalQuestion) && ending == '.') {
             text = text.dropLast(1) + "?"
         }
 
