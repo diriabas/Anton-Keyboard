@@ -1213,19 +1213,24 @@ class AntonInputMethodService : InputMethodService() {
             refresh()
         }
 
-        val editorAction = currentInputEditorInfo?.imeOptions?.and(
+        val editorInfo = currentInputEditorInfo
+        val editorAction = editorInfo?.imeOptions?.and(
             android.view.inputmethod.EditorInfo.IME_MASK_ACTION
         ) ?: android.view.inputmethod.EditorInfo.IME_ACTION_NONE
+        val isTelegram = editorInfo?.packageName in setOf(
+            "org.telegram.messenger",
+            "org.telegram.messenger.beta"
+        )
         val isSubmitAction = editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
             editorAction == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
 
-        addKey(bottom, "Ввод", 1.2f, violetColor) {
+        // Telegram shows its own send arrow, so offer an explicit send key in Klavio.
+        // It sends through the editor action and clears only the exact submitted text.
+        addKey(bottom, if (isTelegram) "Отпр." else "Ввод", 1.2f, violetColor) {
             val connection = currentInputConnection
             if (connection != null) {
-                // Save the exact text around the cursor before submitting.
-                // Some editors accept SEND/DONE but leave the submitted phrase in the field.
                 val beforeSubmit = try { connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty() } catch (_: Exception) { "" }
                 val afterSubmit = try { connection.getTextAfterCursor(10000, 0)?.toString().orEmpty() } catch (_: Exception) { "" }
                 try { connection.finishComposingText() } catch (_: Exception) { }
@@ -1234,7 +1239,33 @@ class AntonInputMethodService : InputMethodService() {
                 requestedSpellWord = ""
                 systemSuggestions = emptyList()
 
-                if (isSubmitAction) {
+                if (isTelegram) {
+                    val handled = try {
+                        connection.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!handled) {
+                        connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
+                        connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
+                    }
+                    if (beforeSubmit.isNotEmpty() || afterSubmit.isNotEmpty()) {
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            try {
+                                val currentBefore = connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
+                                val currentAfter = connection.getTextAfterCursor(10000, 0)?.toString().orEmpty()
+                                if (currentBefore == beforeSubmit && currentAfter == afterSubmit) {
+                                    connection.beginBatchEdit()
+                                    try {
+                                        connection.deleteSurroundingText(beforeSubmit.length, afterSubmit.length)
+                                    } finally {
+                                        connection.endBatchEdit()
+                                    }
+                                }
+                            } catch (_: Exception) { }
+                        }, 600L)
+                    }
+                } else if (isSubmitAction) {
                     val handled = try {
                         connection.performEditorAction(editorAction)
                     } catch (_: Exception) {
@@ -1244,8 +1275,6 @@ class AntonInputMethodService : InputMethodService() {
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
                         connection.sendKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
                     } else if (beforeSubmit.isNotEmpty() || afterSubmit.isNotEmpty()) {
-                        // Clear only if the editor still contains exactly the same text.
-                        // If it cleared itself or new text was entered, leave it untouched.
                         Handler(Looper.getMainLooper()).postDelayed({
                             try {
                                 val currentBefore = connection.getTextBeforeCursor(10000, 0)?.toString().orEmpty()
