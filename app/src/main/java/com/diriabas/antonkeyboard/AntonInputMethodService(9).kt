@@ -705,6 +705,13 @@ class AntonInputMethodService : InputMethodService() {
             .replace(Regex("\\s+([,;:.!?…])"), "$1")
             .replace(Regex("([,;:.!?…])(?=\\S)"), "$1 ")
 
+        // Recognize polite permission requests even when Vosk already added a period.
+        // Apply to each sentence, not only the beginning of the whole dictation.
+        text = text.replace(
+            Regex("(?iu)(^|[.!?…]\\s+)(можно|могу|могла|могли)\\s+(я|мне|нам)\\b([^.!?…]*?)\\."),
+            "$1$2 $3$4$5?"
+        )
+
         val sentenceLocale = Locale("ru")
         // Заглавная буква после точки, вопросительного и восклицательного знака.
         text = text.replace(Regex("(^|[.!?…]\\s+)([а-яё])")) { match ->
@@ -725,7 +732,10 @@ class AntonInputMethodService : InputMethodService() {
             Regex("(?iu)\\b(или нет|не так ли)\\s*$").containsMatchIn(text) ||
             Regex("(?iu)^(привет|здравствуйте|добрый день|доброе утро|добрый вечер)[,!]?\\s+(а\\s+)?(как|что|где|когда|почему|зачем)\\b").containsMatchIn(text) ||
             Regex("(?iu)\\b(как дела|как твои дела|как ваши дела|как у тебя дела|как у вас дела|что нового|как сам|как сама)\\s*$").containsMatchIn(text) ||
-            Regex("(?iu)^(а\\s+)?(как|что|где|куда|когда|почему|зачем)\\s+").containsMatchIn(text)
+            Regex("(?iu)^(а\\s+)?(как|что|где|куда|когда|почему|зачем)\\s+").containsMatchIn(text) ||
+            Regex("(?iu)^(а\\s+)?(можно|могу|могла|могли|разрешите|получится|удастся)\\s+(я|мне|нам|ли)\\b").containsMatchIn(text) ||
+            Regex("(?iu)^(а\\s+)?(не\\s+)?(будет|есть|найдётся|найдется)\\s+ли\\b").containsMatchIn(text) ||
+            Regex("(?iu)^(а\\s+)?(не\\s+против|не\\s+возражаешь|не\\s+возражаете)\\b").containsMatchIn(text)
         val ending = text.lastOrNull()
         if (ending !in listOf('.', '!', '?', '…')) {
             text += if (looksLikeQuestion || conversationalQuestion) "?" else "."
