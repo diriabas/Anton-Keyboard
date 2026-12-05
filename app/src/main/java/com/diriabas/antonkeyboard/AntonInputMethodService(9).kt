@@ -944,29 +944,25 @@ class AntonInputMethodService : InputMethodService() {
             .apply()
     }
 
-    // Long press removes a suggestion from the personal dictionary and suppresses it
-    // from future suggestions, including system spell-check results.
+    // Long press immediately removes a suggestion. Avoid AlertDialog here:
+    // IME service windows may not have a valid application dialog token.
     private fun confirmRemovePersonalWord(word: String) {
         val cleaned = word.trim()
         if (cleaned.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle("Убрать подсказку?")
-            .setMessage("Больше не предлагать «$cleaned» и удалить его из личного словаря, если оно там сохранено?")
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Убрать") { _, _ ->
-                dismissedSuggestionWords.add(cleaned.lowercase(Locale.ROOT))
-                personalWords.removeAll { it.equals(cleaned, ignoreCase = true) }
-                val array = JSONArray()
-                dismissedSuggestionWords.forEach { array.put(it) }
-                getSharedPreferences("anton_keyboard", Context.MODE_PRIVATE).edit()
-                    .putString("dismissed_suggestion_words", array.toString())
-                    .apply()
-                savePersonalWords()
-                systemSuggestions = systemSuggestions.filterNot { it.equals(cleaned, ignoreCase = true) }
-                Toast.makeText(this, "Подсказка «$cleaned» больше не будет предлагаться", Toast.LENGTH_SHORT).show()
-                updateSuggestions()
-            }
-            .show()
+        val normalized = cleaned.lowercase(Locale.ROOT)
+        dismissedSuggestionWords.add(normalized)
+        personalWords.removeAll { it.equals(cleaned, ignoreCase = true) }
+
+        val dismissedArray = JSONArray()
+        dismissedSuggestionWords.forEach { dismissedArray.put(it) }
+        getSharedPreferences("anton_keyboard", Context.MODE_PRIVATE).edit()
+            .putString("dismissed_suggestion_words", dismissedArray.toString())
+            .apply()
+        savePersonalWords()
+
+        systemSuggestions = systemSuggestions.filterNot { it.equals(cleaned, ignoreCase = true) }
+        updateSuggestions()
+        Toast.makeText(this, "«$cleaned» удалено из подсказок", Toast.LENGTH_SHORT).show()
     }
 
     private fun addPersonalWord(word: String) {
@@ -2417,7 +2413,7 @@ class AntonInputMethodService : InputMethodService() {
                             performSoftKeyboardVibration()
                             applyNeonKeyPressEffect(hapticView, color, true)
                             // A stationary hold selects the secondary symbol; a normal tap inserts the letter.
-                            handler.postDelayed(longPressTask, 600L)
+                            handler.postDelayed(longPressTask, 450L)
                             true
                         }
                         MotionEvent.ACTION_MOVE -> {
