@@ -1891,7 +1891,12 @@ class AntonInputMethodService : InputMethodService() {
             rememberUnknownWord(getCurrentWord())
         }
 
-        val before = connection.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+        // Punctuation must never be inserted at the beginning of an input field
+        // (or after only whitespace). This avoids stray "." / "?" before a sentence.
+        val textBeforeCursor = connection.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        if (textBeforeCursor.isBlank()) return
+
+        val before = textBeforeCursor.last().toString()
 
         // Replace a space before punctuation.
         if (before == " ") {
