@@ -722,7 +722,10 @@ class AntonInputMethodService : InputMethodService() {
         val conversationalQuestion = Regex(
             "(?iu)^(а\\s+)?(ты|вы)\\s+(можешь|можете|знаешь|знаете|поможешь|поможете|сможешь|сможете|будешь|будете|хочешь|хотите|согласен|согласны)\\b"
         ).containsMatchIn(text) ||
-            Regex("(?iu)\\b(или нет|не так ли)\\s*$").containsMatchIn(text)
+            Regex("(?iu)\\b(или нет|не так ли)\\s*$").containsMatchIn(text) ||
+            Regex("(?iu)^(привет|здравствуйте|добрый день|доброе утро|добрый вечер)[,!]?\\s+(а\\s+)?(как|что|где|когда|почему|зачем)\\b").containsMatchIn(text) ||
+            Regex("(?iu)\\b(как дела|как твои дела|как ваши дела|как у тебя дела|как у вас дела|что нового|как сам|как сама)\\s*$").containsMatchIn(text) ||
+            Regex("(?iu)^(а\\s+)?(как|что|где|куда|когда|почему|зачем)\\s+").containsMatchIn(text)
         val ending = text.lastOrNull()
         if (ending !in listOf('.', '!', '?', '…')) {
             text += if (looksLikeQuestion || conversationalQuestion) "?" else "."
