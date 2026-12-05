@@ -709,7 +709,7 @@ class AntonInputMethodService : InputMethodService() {
         // Apply to each sentence, not only the beginning of the whole dictation.
         text = text.replace(
             Regex("(?iu)(^|[.!?…]\\s+)(можно|могу|могла|могли)\\s+(я|мне|нам)\\b([^.!?…]*?)\\."),
-            "$1$2 $3$4$5?"
+            "$1$2 $3$4?"
         )
 
         val sentenceLocale = Locale("ru")
