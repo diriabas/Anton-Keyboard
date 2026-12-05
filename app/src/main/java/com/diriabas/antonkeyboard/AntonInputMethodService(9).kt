@@ -735,7 +735,9 @@ class AntonInputMethodService : InputMethodService() {
             Regex("(?iu)^(а\\s+)?(как|что|где|куда|когда|почему|зачем)\\s+").containsMatchIn(text) ||
             Regex("(?iu)^(а\\s+)?(можно|могу|могла|могли|разрешите|получится|удастся)\\s+(я|мне|нам|ли)\\b").containsMatchIn(text) ||
             Regex("(?iu)^(а\\s+)?(не\\s+)?(будет|есть|найдётся|найдется)\\s+ли\\b").containsMatchIn(text) ||
-            Regex("(?iu)^(а\\s+)?(не\\s+против|не\\s+возражаешь|не\\s+возражаете)\\b").containsMatchIn(text)
+            Regex("(?iu)^(а\\s+)?(не\\s+против|не\\s+возражаешь|не\\s+возражаете)\\b").containsMatchIn(text) ||
+            // Вопросительная инверсия: «Не поставила ... клавиатура?»
+            Regex("(?iu)\\bне\\s+(поставил|поставила|поставило|поставили|добавил|добавила|добавило|добавили|распознал|распознала|распознало|распознали)\\b.*\\b(клавиатура|она|ты|вы)\\s*$").containsMatchIn(text)
         val ending = text.lastOrNull()
         if (ending !in listOf('.', '!', '?', '…')) {
             text += if (looksLikeQuestion || conversationalQuestion) "?" else "."
