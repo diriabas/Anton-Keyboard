@@ -101,6 +101,9 @@ class AntonInputMethodService : InputMethodService() {
     private var lastVoiceLiveText = ""
     private var voiceListening = false
     private var voiceStarting = false
+    private var voiceAudioFocusRequest: android.media.AudioFocusRequest? = null
+    private val voiceAudioFocusListener = android.media.AudioManager.OnAudioFocusChangeListener { }
+    private var legacyVoiceAudioFocus = false
     // A Backspace-triggered recognizer shutdown must not rebuild/dismiss the IME view.
     private var suppressVoiceCloseRefresh = false
 
@@ -555,6 +558,7 @@ class AntonInputMethodService : InputMethodService() {
                 }
                 voiceListening = false
                 voiceStarting = false
+                releaseVoiceAudioFocus()
                 if (suppressVoiceCloseRefresh) {
                     suppressVoiceCloseRefresh = false
                 } else {
@@ -563,7 +567,58 @@ class AntonInputMethodService : InputMethodService() {
             }
         )
         inKeyboardVoiceController = controller
+        requestVoiceAudioFocus()
         controller.start()
+    }
+
+    // Ask Android to pause other media while the microphone is recording.
+    // Releasing focus when dictation ends lets cooperative music players resume.
+    private fun requestVoiceAudioFocus() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attributes = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val request = android.media.AudioFocusRequest.Builder(
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+                    .setAudioAttributes(attributes)
+                    .setWillPauseWhenDucked(true)
+                    .setOnAudioFocusChangeListener(voiceAudioFocusListener)
+                    .build()
+                voiceAudioFocusRequest = request
+                audioManager.requestAudioFocus(request)
+            } else {
+                @Suppress("DEPRECATION")
+                val result = audioManager.requestAudioFocus(
+                    voiceAudioFocusListener,
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
+                )
+                legacyVoiceAudioFocus = result == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Exception) {
+            // Voice recognition remains available if the device denies audio focus.
+        }
+    }
+
+    private fun releaseVoiceAudioFocus() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                voiceAudioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                voiceAudioFocusRequest = null
+            } else if (legacyVoiceAudioFocus) {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(voiceAudioFocusListener)
+                legacyVoiceAudioFocus = false
+            }
+        } catch (_: Exception) {
+            voiceAudioFocusRequest = null
+            legacyVoiceAudioFocus = false
+        }
     }
 
     // Vosk may put punctuation at the start of a live hypothesis.
