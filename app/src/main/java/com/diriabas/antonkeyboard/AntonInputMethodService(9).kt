@@ -163,6 +163,8 @@ class AntonInputMethodService : InputMethodService() {
     private val maxClipboardItems = 20
 
     private val personalWords = mutableListOf<String>()
+    // Words explicitly dismissed by the user must not be suggested or learned again.
+    private val dismissedSuggestionWords = mutableSetOf<String>()
     private var autoCorrectionEnabled = true
     private var autoPunctuationSpaceEnabled = true
     private var autoCapitalizationEnabled = true
@@ -911,6 +913,17 @@ class AntonInputMethodService : InputMethodService() {
     private fun loadPersonalWords() {
         val prefs = getSharedPreferences("anton_keyboard", Context.MODE_PRIVATE)
         val saved = prefs.getString("personal_words", "[]") ?: "[]"
+        val dismissed = prefs.getString("dismissed_suggestion_words", "[]") ?: "[]"
+        dismissedSuggestionWords.clear()
+        try {
+            val dismissedArray = JSONArray(dismissed)
+            for (i in 0 until dismissedArray.length()) {
+                val word = dismissedArray.optString(i).trim()
+                if (word.isNotEmpty()) dismissedSuggestionWords.add(word.lowercase(Locale.ROOT))
+            }
+        } catch (_: Exception) {
+            dismissedSuggestionWords.clear()
+        }
         try {
             val array = JSONArray(saved)
             personalWords.clear()
@@ -931,29 +944,27 @@ class AntonInputMethodService : InputMethodService() {
             .apply()
     }
 
-    // Long-pressing a suggestion asks before removing it from the personal dictionary.
+    // Long press removes a suggestion from the personal dictionary and suppresses it
+    // from future suggestions, including system spell-check results.
     private fun confirmRemovePersonalWord(word: String) {
-        val savedWord = personalWords.firstOrNull {
-            it.equals(word.trim(), ignoreCase = true)
-        } ?: return
-
+        val cleaned = word.trim()
+        if (cleaned.isEmpty()) return
         AlertDialog.Builder(this)
-            .setTitle("Удалить слово?")
-            .setMessage("Удалить «$savedWord» из личного словаря?")
+            .setTitle("Убрать подсказку?")
+            .setMessage("Больше не предлагать «$cleaned» и удалить его из личного словаря, если оно там сохранено?")
             .setNegativeButton("Отмена", null)
-            .setPositiveButton("Удалить") { _, _ ->
-                val removed = personalWords.removeAll {
-                    it.equals(savedWord, ignoreCase = true)
-                }
-                if (removed) {
-                    savePersonalWords()
-                    Toast.makeText(
-                        this,
-                        "Слово «$savedWord» удалено",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    updateSuggestions()
-                }
+            .setPositiveButton("Убрать") { _, _ ->
+                dismissedSuggestionWords.add(cleaned.lowercase(Locale.ROOT))
+                personalWords.removeAll { it.equals(cleaned, ignoreCase = true) }
+                val array = JSONArray()
+                dismissedSuggestionWords.forEach { array.put(it) }
+                getSharedPreferences("anton_keyboard", Context.MODE_PRIVATE).edit()
+                    .putString("dismissed_suggestion_words", array.toString())
+                    .apply()
+                savePersonalWords()
+                systemSuggestions = systemSuggestions.filterNot { it.equals(cleaned, ignoreCase = true) }
+                Toast.makeText(this, "Подсказка «$cleaned» больше не будет предлагаться", Toast.LENGTH_SHORT).show()
+                updateSuggestions()
             }
             .show()
     }
@@ -987,6 +998,7 @@ class AntonInputMethodService : InputMethodService() {
         if (personalWords.any { it.equals(cleaned, ignoreCase = true) }) return
 
         val normalized = cleaned.lowercase(Locale.ROOT)
+        if (normalized in dismissedSuggestionWords) return
         val dictionary = if (isRussian) {
             russianWords + extraRussianWords
         } else {
@@ -1540,6 +1552,7 @@ class AntonInputMethodService : InputMethodService() {
         val suggestions = (getSuggestions(word) + systemSuggestions)
             .distinctBy { it.lowercase(Locale.ROOT) }
             .filter { !it.equals(word, ignoreCase = true) }
+            .filterNot { it.lowercase(Locale.ROOT) in dismissedSuggestionWords }
             .take(3)
 
         row.visibility = View.VISIBLE
